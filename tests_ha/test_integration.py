@@ -57,7 +57,10 @@ async def test_flow_setup_and_sampling(hass, freezer):
         totals = dict(conn.execute(
             "SELECT channel, SUM(pos_kwh) FROM samples WHERE quality='ok' GROUP BY channel").fetchall())
         n_prices = conn.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
-    assert abs(totals["grid_import"] - 0.3) < 1e-9
+        rows = conn.execute(
+            "SELECT channel, pos_kwh, quality, ts_start, ts_end FROM samples WHERE channel='grid_import'"
+        ).fetchall()
+    assert abs(totals["grid_import"] - 0.3) < 1e-9, rows
     assert abs(totals["consumer:auto"] - 0.15) < 1e-9
     assert totals.get("solar", 0) > 0
     assert n_prices == 8
