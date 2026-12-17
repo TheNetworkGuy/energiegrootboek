@@ -91,12 +91,31 @@ async def test_flow_setup_and_sampling(hass, freezer):
     # options: export price formula
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "solar": "sensor.solar_w",
         "gap_seconds": 300, "deadband_w": 0, "export_fee": -0.035, "export_factor": 1.21})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert entry.options["export_factor"] == 1.21
     assert entry.state is config_entries.ConfigEntryState.LOADED
+
+    # options: switch solar from a power sensor to an energy counter
+    hass.states.async_set("sensor.solar_kwh", "1234.5", {"unit_of_measurement": "kWh"})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "solar": "sensor.solar_kwh",
+        "gap_seconds": 300, "deadband_w": 0, "export_fee": -0.035, "export_factor": 1.21})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    sampler = entry.runtime_data.sampler
+    assert sampler.adapters["solar"].__class__.__name__ == "CounterAdapter"
+    # fresh baseline on the new meter: no jump of 1234.5 kWh in the ledger
+    assert sampler.adapters["solar"].last_value == 1234.5
+    totals = await hass.async_add_executor_job(
+        entry.runtime_data.ledger.totals, datetime(2000, 1, 1, tzinfo=timezone.utc), datetime(2100, 1, 1, tzinfo=timezone.utc))
+    assert totals["solar"][0] < 1
 
     assert await hass.config_entries.async_unload(entry.entry_id)
 

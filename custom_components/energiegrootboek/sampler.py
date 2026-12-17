@@ -61,7 +61,10 @@ class Sampler:
         for spec in self.specs:
             unit = self._unit_of(spec.entity_id) or ("kWh" if spec.kind != "power" else "W")
             adapter = make_adapter(spec, unit, gap_seconds=gap, deadband_w=deadband)
-            if spec.channel in saved and saved[spec.channel].get("unit", unit) == unit:
+            # a different meter (or unit) on the same channel starts from a fresh baseline
+            prev = saved.get(spec.channel)
+            if (prev is not None and prev.get("unit", unit) == unit
+                    and prev.get("entity_id", spec.entity_id) == spec.entity_id):
                 adapter.restore(saved[spec.channel])
             self.adapters[spec.channel] = adapter
             self.accumulators[spec.channel] = Accumulator()
@@ -124,6 +127,7 @@ class Sampler:
                 ))
             saved = adapter.state()
             saved["unit"] = adapter.unit
+            saved["entity_id"] = spec.entity_id
             states[spec.channel] = saved
         try:
             await self.hass.async_add_executor_job(self._write, rows, states)

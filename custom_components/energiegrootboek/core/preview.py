@@ -10,10 +10,13 @@ dashboards while the full core (phase 2) is built:
   price of that slot, never below 0
 - no battery yet
 
-Meters do not update at the same moment, so a single interval can look
-impossible (export larger than solar, consumers larger than the measured
-load). Those kWh are counted as ``imbalance`` instead of being hidden; over
-a day they should be small.
+The allocation runs per quarter hour (the price slot), not per sample:
+meters do not update at the same moment, and some count in coarse steps
+(0.1 kWh). Export that is not yet explained by solar is carried over to the
+next quarters, so solar that shows up later on a coarse counter is matched
+with the export it caused. Whatever cannot be matched within ``CARRY_SLOTS``
+quarters, and consumers larger than the measured load, is counted as
+``imbalance``; over a day it should be close to zero.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
 
 SLOT = timedelta(minutes=15)
+CARRY_SLOTS = 8  # carry unexplained export for at most two hours
 
 
 def slot_start(ts: datetime) -> datetime:
@@ -73,13 +77,22 @@ def allocate(
     export_price: Callable[[datetime], float | None],
 ) -> Totals:
     t = Totals()
+    carry: list[float] = []  # unexplained export per earlier quarter, oldest first
     for iv in intervals:
         imp, exp, solar = iv.import_kwh, iv.export_kwh, iv.solar_kwh
         consumers = {k: max(v, 0.0) for k, v in iv.consumers.items()}
         cons_total = sum(consumers.values())
 
+        # this quarter's export first, then older unexplained export (oldest first)
         solar_self = max(solar - exp, 0.0)
-        imbalance = max(exp - solar, 0.0)
+        carry.append(max(exp - solar, 0.0))
+        for i in range(len(carry) - 1):
+            take = min(carry[i], solar_self)
+            carry[i] -= take
+            solar_self -= take
+        imbalance = 0.0
+        while len(carry) > CARRY_SLOTS:
+            imbalance += carry.pop(0)
         load = imp + solar_self
         house = load - cons_total
         if house < 0:
@@ -115,6 +128,7 @@ def allocate(
             t.consumers_solar_kwh[name] = t.consumers_solar_kwh.get(name, 0.0) + from_solar
             t.consumers_grid_kwh[name] = t.consumers_grid_kwh.get(name, 0.0) + from_grid
             t.consumers_eur[name] = t.consumers_eur.get(name, 0.0) + eur
+    t.imbalance_kwh += sum(carry)  # still unexplained at the end of the period
     return t
 
 
@@ -138,6 +152,22 @@ def intervals_from_rows(rows: Iterable[tuple[str, str, float, float]]) -> list[I
             name = channel.split(":", 1)[1]
             iv.consumers[name] = iv.consumers.get(name, 0.0) + pos
     return [by_end[k] for k in sorted(by_end)]
+
+
+def by_slot(intervals: Iterable[Interval]) -> list[Interval]:
+    """Merge sample intervals into one interval per quarter hour (price slot)."""
+    slots: dict[datetime, Interval] = {}
+    for iv in intervals:
+        start = slot_start(iv.end - timedelta(seconds=1))
+        q = slots.get(start)
+        if q is None:
+            q = slots[start] = Interval(start + SLOT)
+        q.import_kwh += iv.import_kwh
+        q.export_kwh += iv.export_kwh
+        q.solar_kwh += iv.solar_kwh
+        for name, kwh in iv.consumers.items():
+            q.consumers[name] = q.consumers.get(name, 0.0) + kwh
+    return [slots[k] for k in sorted(slots)]
 
 
 def price_lookup(

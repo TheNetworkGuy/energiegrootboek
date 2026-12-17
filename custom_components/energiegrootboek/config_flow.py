@@ -170,6 +170,7 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
             elif name or entity_id:
                 errors["base"] = "consumer_incomplete"
             options = {
+                CONF_SOLAR: user_input.get(CONF_SOLAR),
                 CONF_GAP_SECONDS: user_input[CONF_GAP_SECONDS],
                 CONF_DEADBAND_W: user_input[CONF_DEADBAND_W],
                 CONF_EXPORT_FEE: user_input[CONF_EXPORT_FEE],
@@ -184,6 +185,8 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
+                vol.Optional(CONF_SOLAR, description={"suggested_value": current.get(CONF_SOLAR)}):
+                    SENSOR,
                 vol.Required(CONF_GAP_SECONDS,
                              default=current.get(CONF_GAP_SECONDS, DEFAULT_GAP_SECONDS)):
                     vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),

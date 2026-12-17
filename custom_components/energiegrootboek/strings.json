@@ -56,7 +56,8 @@
           "name": "New consumer: name",
           "entity_id": "New consumer: meter",
           "export_fee": "Export price: fee added to the price (EUR/kWh)",
-          "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)"
+          "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)",
+          "solar": "Solar production: energy counter (kWh) or power (W)"
         }
       }
     },

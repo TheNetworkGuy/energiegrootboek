@@ -18,7 +18,7 @@ from .const import (
     DEFAULT_EXPORT_FEE,
 )
 from .core.ledger import Ledger
-from .core.preview import Totals, allocate, intervals_from_rows, price_lookup
+from .core.preview import Totals, allocate, by_slot, intervals_from_rows, price_lookup
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class Calculator:
             exp = price_lookup(self.ledger.price_map("export", start, end, exp_src), fee, factor)
         else:
             exp = lambda ts: 0.0  # noqa: E731 - no export price configured
-        totals = allocate(intervals_from_rows(self.ledger.rows_between(start, end)), imp, exp)
+        totals = allocate(by_slot(intervals_from_rows(self.ledger.rows_between(start, end))), imp, exp)
         now = dt_util.utcnow()
         self.current_import_price = imp(now)
         self.current_export_price = exp(now)

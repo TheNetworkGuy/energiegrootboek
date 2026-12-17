@@ -4,7 +4,7 @@ import pytest
 
 from core.ledger import Ledger, SampleRow
 from core.prices import PriceSlot
-from core.preview import Interval, allocate, intervals_from_rows, price_lookup, slot_start
+from core.preview import CARRY_SLOTS, Interval, allocate, by_slot, intervals_from_rows, price_lookup, slot_start
 
 T0 = datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -109,3 +109,51 @@ def test_end_to_end_with_ledger(tmp_path):
     # minute 1..15 end in slot 1 (ts_end - 30 s), 16..30 in slot 2
     assert t.import_eur == pytest.approx(15 * 0.01 * 0.2 + 15 * 0.01 * 0.4)
     lg.close()
+
+
+def test_coarse_solar_counter_is_matched_later():
+    """A 0.1 kWh solar counter lags behind the export it caused."""
+    ivs = [iv(15 * q, imp=0.0, exp=0.03, solar=0.1 if q == 3 else 0.0) for q in range(1, 4)]
+    t = allocate(ivs, const(0.3), const(0.1))
+    assert t.imbalance_kwh == pytest.approx(0)
+    assert t.solar_self_kwh == pytest.approx(0.01)
+    assert t.house_kwh == pytest.approx(t.import_kwh + t.solar_kwh - t.export_kwh)
+
+
+def test_unmatched_export_expires_into_imbalance():
+    ivs = [iv(15, exp=0.05)] + [iv(15 * (q + 2), imp=0.01) for q in range(CARRY_SLOTS + 1)]
+    ivs.append(iv(15 * (CARRY_SLOTS + 4), solar=0.1))
+    t = allocate(ivs, const(0.3), const(0.1))
+    assert t.imbalance_kwh == pytest.approx(0.05)
+    assert t.solar_self_kwh == pytest.approx(0.1)
+
+
+def test_unmatched_export_at_period_end_is_imbalance():
+    t = allocate([iv(15, exp=0.04)], const(0.3), const(0.1))
+    assert t.imbalance_kwh == pytest.approx(0.04)
+
+
+def test_by_slot_merges_minutes_into_quarters():
+    minutes = [iv(m, imp=0.01, exp=0.002, solar=0.003, auto=0.004) for m in range(1, 31)]
+    q = by_slot(minutes)
+    assert [x.end for x in q] == [T0 + timedelta(minutes=15), T0 + timedelta(minutes=30)]
+    assert q[0].import_kwh == pytest.approx(0.15)  # minutes 1..15 end in the first slot
+    assert q[1].consumers["auto"] == pytest.approx(0.06)
+    assert sum(x.solar_kwh for x in q) == pytest.approx(0.09)
+
+
+def test_realistic_day_with_step_counter_balances():
+    """Solar in 0.1 kWh steps, minute samples: per quarter with carry the day closes."""
+    ivs, solar_true, counted = [], 0.0, 0.0
+    for m in range(1, 1441):
+        pv = 0.012 if 480 <= m < 960 else 0.0      # 0.72 kW for 8 hours
+        load = 0.006
+        solar_true += pv
+        step = 0.0
+        while solar_true - counted >= 0.1:
+            counted += 0.1
+            step += 0.1
+        ivs.append(iv(m, imp=max(load - pv, 0), exp=max(pv - load, 0), solar=step))
+    t = allocate(by_slot(ivs), const(0.3), const(0.1))
+    assert t.imbalance_kwh < 0.1
+    assert t.house_kwh == pytest.approx(1440 * 0.006, abs=0.1)

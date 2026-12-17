@@ -46,8 +46,11 @@ month, so you can validate the data on a dashboard:
 - a consumer pays the import price of each slot for grid energy (negative prices count) and the export
   price for solar energy (never below 0)
 - house cost = energy bill (import cost − export revenue) − consumer costs; fixed costs are not included
-- `imbalance` counts kWh that do not add up within one sample (meters update at different moments);
-  over a day it should be small. `without price` counts kWh for which no price slot was stored.
+- the allocation runs per quarter hour (the price slot). Export not yet explained by solar is carried
+  over for up to two hours, so a solar counter that counts in coarse steps (e.g. 0.1 kWh) still adds up.
+  `imbalance` counts what could not be matched; over a day it should be close to zero.
+- the solar meter can be an energy counter (kWh) or a power sensor (W); you can switch it under
+  *Configure*. A power sensor gives finer timing, a counter gives the exact total. `without price` counts kWh for which no price slot was stored.
 
 Sensors: `sensor.energiegrootboek_<metric>_today` / `_month` for import, export, solar, solar used
 locally, house, house from solar, each consumer (total, from solar, from grid, cost), import cost, export
