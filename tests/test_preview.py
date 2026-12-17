@@ -4,7 +4,7 @@ import pytest
 
 from core.ledger import Ledger, SampleRow
 from core.prices import PriceSlot
-from core.preview import CARRY_SLOTS, Interval, allocate, by_slot, intervals_from_rows, price_lookup, slot_start
+from core.preview import CARRY_SLOTS, Interval, allocate, by_slot, intervals_from_rows, price_lookup, shape_solar, slot_start
 
 T0 = datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -157,3 +157,42 @@ def test_realistic_day_with_step_counter_balances():
     t = allocate(by_slot(ivs), const(0.3), const(0.1))
     assert t.imbalance_kwh < 0.1
     assert t.house_kwh == pytest.approx(1440 * 0.006, abs=0.1)
+
+
+def shaped(minute, solar=0.0, power=0.0, **kw):
+    x = iv(minute, solar=solar, **kw)
+    x.solar_power_kwh = power
+    return x
+
+
+def test_shape_solar_spreads_step_over_power_profile():
+    # power profile 1:3 over two minutes, counter steps 0.1 in the second minute
+    out = shape_solar([shaped(1, power=0.01), shaped(2, solar=0.1, power=0.03)])
+    assert out[0].solar_kwh == pytest.approx(0.025)
+    assert out[1].solar_kwh == pytest.approx(0.075)
+    assert sum(x.solar_kwh for x in out) == pytest.approx(0.1)
+
+
+def test_shape_solar_provisional_after_last_step():
+    out = shape_solar([shaped(1, solar=0.1, power=0.02), shaped(2, power=0.02)])
+    assert out[0].solar_kwh == pytest.approx(0.1)
+    assert out[1].solar_kwh == pytest.approx(0.02)  # provisional, from the power sensor
+
+
+def test_shape_solar_without_power_is_unchanged():
+    ivs = [iv(1, solar=0.1), iv(2)]
+    assert shape_solar(ivs) is ivs
+
+
+def test_shape_solar_gives_ev_its_solar_in_the_right_quarter():
+    """Solar 0.8 kW, house 0.4 kW, car 3.5 kW; the counter steps only in the next quarter."""
+    ivs = []
+    for m in range(1, 31):
+        pv, house, car = 0.8 / 60, 0.4 / 60, 3.5 / 60
+        step = 0.2 if m == 20 else 0.0     # first counter steps arrive late
+        ivs.append(shaped(m, solar=step, power=pv, imp=house + car - pv, auto=car))
+    t = allocate(by_slot(shape_solar(ivs)), const(0.3), const(0.1))
+    # 0.2 kWh counted, spread over minutes 1..20 -> 0.15 in quarter 1, 0.05 in quarter 2
+    assert t.imbalance_kwh == pytest.approx(0)
+    assert t.consumers_solar_kwh["auto"] > 0
+    assert t.house_kwh + t.consumers_kwh["auto"] == pytest.approx(t.import_kwh + t.solar_kwh - t.export_kwh)

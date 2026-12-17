@@ -26,6 +26,7 @@ from .const import (
     CONF_PRICE_EXPORT,
     CONF_PRICE_IMPORT,
     CONF_SOLAR,
+    CONF_SOLAR_POWER,
     DEFAULT_DEADBAND_W,
     DEFAULT_EXPORT_FACTOR,
     DEFAULT_EXPORT_FEE,
@@ -109,6 +110,7 @@ class EnergiegrootboekConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="sources",
             data_schema=vol.Schema({
                 vol.Optional(CONF_SOLAR): SENSOR,
+                vol.Optional(CONF_SOLAR_POWER): SENSOR,
                 vol.Required(CONF_PRICE_IMPORT): SENSOR,
                 vol.Optional(CONF_PRICE_EXPORT): SENSOR,
                 vol.Optional(CONF_PRICE_ATTRIBUTE, default=DEFAULT_PRICE_ATTRIBUTE): str,
@@ -171,6 +173,7 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
                 errors["base"] = "consumer_incomplete"
             options = {
                 CONF_SOLAR: user_input.get(CONF_SOLAR),
+                CONF_SOLAR_POWER: user_input.get(CONF_SOLAR_POWER),
                 CONF_GAP_SECONDS: user_input[CONF_GAP_SECONDS],
                 CONF_DEADBAND_W: user_input[CONF_DEADBAND_W],
                 CONF_EXPORT_FEE: user_input[CONF_EXPORT_FEE],
@@ -187,6 +190,8 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
             data_schema=vol.Schema({
                 vol.Optional(CONF_SOLAR, description={"suggested_value": current.get(CONF_SOLAR)}):
                     SENSOR,
+                vol.Optional(CONF_SOLAR_POWER,
+                             description={"suggested_value": current.get(CONF_SOLAR_POWER)}): SENSOR,
                 vol.Required(CONF_GAP_SECONDS,
                              default=current.get(CONF_GAP_SECONDS, DEFAULT_GAP_SECONDS)):
                     vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),

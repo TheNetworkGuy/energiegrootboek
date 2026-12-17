@@ -60,3 +60,15 @@ def test_normalize_mixed():
         "grid": (0.5, 0.25), "solar": (2.0, 0.0), "consumer:auto": (1.5, 0.0),
     })
     assert flows == {"import": 3.5, "export": 1.25, "solar": 2.0, "consumers": {"auto": 1.5}}
+
+
+def test_solar_power_needs_counter_and_power_unit():
+    from core.channels import build_specs
+    units = {"sensor.imp": "kWh", "sensor.pv": "kWh", "sensor.pv_w": "W", "sensor.temp": "°C"}
+    base = {"grid_mode": "two_sensors", "grid_import": "sensor.imp", "solar": "sensor.pv"}
+    specs = build_specs({**base, "solar_power": "sensor.pv_w"}, units.get)
+    assert [s.channel for s in specs] == ["grid_import", "solar", "solar_power"]
+    with pytest.raises(ValueError):
+        build_specs({**base, "solar_power": "sensor.temp"}, units.get)
+    with pytest.raises(ValueError):
+        build_specs({**base, "solar": "sensor.pv_w", "solar_power": "sensor.pv_w"}, units.get)

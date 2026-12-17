@@ -41,6 +41,7 @@ class Interval:
     export_kwh: float = 0.0
     solar_kwh: float = 0.0
     consumers: dict[str, float] = field(default_factory=dict)
+    solar_power_kwh: float = 0.0  # timing only (see shape_solar)
 
 
 @dataclass
@@ -148,10 +149,43 @@ def intervals_from_rows(rows: Iterable[tuple[str, str, float, float]]) -> list[I
             iv.export_kwh += neg
         elif channel == "solar":
             iv.solar_kwh += pos
+        elif channel == "solar_power":
+            iv.solar_power_kwh += pos
         elif channel.startswith("consumer:"):
             name = channel.split(":", 1)[1]
             iv.consumers[name] = iv.consumers.get(name, 0.0) + pos
     return [by_end[k] for k in sorted(by_end)]
+
+
+def shape_solar(intervals: list[Interval]) -> list[Interval]:
+    """Spread a coarse solar counter over time using a power sensor's profile.
+
+    The counter gives the exact energy, the power sensor (integrated per
+    sample) only the timing. Each counter step is spread over the samples
+    since the previous step, in proportion to the integrated power. After
+    the last step the power sensor's energy is used provisionally; it is
+    replaced as soon as the next step arrives (the preview is always
+    recomputed from the ledger). Without power data, nothing changes.
+    """
+    if not any(iv.solar_power_kwh for iv in intervals):
+        return intervals
+    out = [Interval(iv.end, iv.import_kwh, iv.export_kwh, 0.0, dict(iv.consumers), iv.solar_power_kwh)
+           for iv in intervals]
+    window: list[int] = []
+    for i, iv in enumerate(intervals):
+        window.append(i)
+        if iv.solar_kwh <= 0:
+            continue
+        weight = sum(intervals[j].solar_power_kwh for j in window)
+        if weight > 0:
+            for j in window:
+                out[j].solar_kwh += iv.solar_kwh * intervals[j].solar_power_kwh / weight
+        else:
+            out[i].solar_kwh += iv.solar_kwh
+        window = []
+    for j in window:  # after the last step: provisional, from the power sensor
+        out[j].solar_kwh += intervals[j].solar_power_kwh
+    return out
 
 
 def by_slot(intervals: Iterable[Interval]) -> list[Interval]:
@@ -165,6 +199,7 @@ def by_slot(intervals: Iterable[Interval]) -> list[Interval]:
         q.import_kwh += iv.import_kwh
         q.export_kwh += iv.export_kwh
         q.solar_kwh += iv.solar_kwh
+        q.solar_power_kwh += iv.solar_power_kwh
         for name, kwh in iv.consumers.items():
             q.consumers[name] = q.consumers.get(name, 0.0) + kwh
     return [slots[k] for k in sorted(slots)]

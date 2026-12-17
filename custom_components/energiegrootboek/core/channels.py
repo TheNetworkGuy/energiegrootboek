@@ -84,6 +84,14 @@ def build_specs(config: dict[str, Any], unit_of: Callable[[str], str | None]) ->
     solar = config.get("solar")
     if solar:
         specs.append(ChannelSpec("solar", solar, kind_for(solar)))
+    shape = config.get("solar_power")
+    if shape:
+        # optional: a power sensor that only provides the timing of a coarse solar counter
+        if not solar or kind_for(solar) != "counter":
+            raise ValueError("solar_power needs a solar energy counter")
+        if unit_kind(unit_of(shape)) != "power":
+            raise ValueError(f"{shape}: the solar timing sensor must be a power sensor")
+        specs.append(ChannelSpec("solar_power", shape, "power"))
 
     seen: set[str] = set()
     for consumer in config.get("consumers", []):

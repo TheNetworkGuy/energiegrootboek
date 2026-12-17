@@ -18,9 +18,10 @@ from .const import (
     DEFAULT_EXPORT_FEE,
 )
 from .core.ledger import Ledger
-from .core.preview import Totals, allocate, by_slot, intervals_from_rows, price_lookup
+from .core.preview import Totals, allocate, by_slot, intervals_from_rows, price_lookup, shape_solar
 
 _LOGGER = logging.getLogger(__name__)
+LEAD_IN = timedelta(hours=2)
 
 MONTH_EVERY_TICKS = 5
 
@@ -52,7 +53,11 @@ class Calculator:
             exp = price_lookup(self.ledger.price_map("export", start, end, exp_src), fee, factor)
         else:
             exp = lambda ts: 0.0  # noqa: E731 - no export price configured
-        totals = allocate(by_slot(intervals_from_rows(self.ledger.rows_between(start, end))), imp, exp)
+        # read a lead-in, so a solar counter step at the start of the period is
+        # spread over the minutes it belongs to (also before the period), then trim
+        lead = start - LEAD_IN
+        shaped = shape_solar(intervals_from_rows(self.ledger.rows_between(lead, end)))
+        totals = allocate(by_slot([iv for iv in shaped if iv.end >= start]), imp, exp)
         now = dt_util.utcnow()
         self.current_import_price = imp(now)
         self.current_export_price = exp(now)

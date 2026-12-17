@@ -24,7 +24,8 @@
           "solar": "Solar production (optional)",
           "price_import": "Import price sensor (EUR/kWh, all-in)",
           "price_export": "Export price sensor (EUR/kWh, optional)",
-          "price_attribute": "Attribute with the price slots"
+          "price_attribute": "Attribute with the price slots",
+          "solar_power": "Solar timing (optional): power sensor (W) that spreads a coarse solar counter over time"
         }
       },
       "consumer": {
@@ -57,7 +58,8 @@
           "entity_id": "New consumer: meter",
           "export_fee": "Export price: fee added to the price (EUR/kWh)",
           "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)",
-          "solar": "Solar production: energy counter (kWh) or power (W)"
+          "solar": "Solar production: energy counter (kWh) or power (W)",
+          "solar_power": "Solar timing (optional): power sensor (W) that spreads a coarse solar counter over time"
         }
       }
     },
