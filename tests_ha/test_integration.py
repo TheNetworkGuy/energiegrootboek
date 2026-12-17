@@ -48,7 +48,7 @@ async def test_flow_setup_and_sampling(hass, freezer):
 
     for i in range(1, 4):
         _set_meters(hass, 100.0 + 0.1 * i, 50.0, 10.0 + 0.05 * i, slots)
-        freezer.tick(timedelta(seconds=61))
+        freezer.tick(timedelta(seconds=70))
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
 
