@@ -53,12 +53,13 @@ async def test_flow_setup_and_sampling(hass, freezer):
         await sampler._async_tick(dt_util.utcnow())
         await hass.async_block_till_done()
 
-    # the minute timer is hooked up: firing time writes another (zero) sample
-    before = sampler.last_tick
-    freezer.tick(timedelta(seconds=90))
-    async_fire_time_changed(hass)
+    # the minute timer is hooked up: firing time writes more samples
+    ledger = entry.runtime_data.ledger
+    before = (await hass.async_add_executor_job(ledger.stats))["samples"]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=2))
     await hass.async_block_till_done()
-    assert sampler.last_tick is not None and sampler.last_tick > before
+    after = (await hass.async_add_executor_job(ledger.stats))["samples"]
+    assert after > before
 
     db = hass.config.path("energiegrootboek.db")
     with sqlite3.connect(db) as conn:
