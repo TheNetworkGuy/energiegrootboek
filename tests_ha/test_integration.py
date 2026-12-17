@@ -90,8 +90,9 @@ async def test_flow_setup_and_sampling(hass, freezer):
 
     # options: export price formula
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "settings"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {
-        "solar": "sensor.solar_w",
         "gap_seconds": 300, "deadband_w": 0, "export_fee": -0.035, "export_factor": 1.21})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -101,10 +102,12 @@ async def test_flow_setup_and_sampling(hass, freezer):
 
     # options: switch solar from a power sensor to an energy counter
     hass.states.async_set("sensor.solar_kwh", "1234.5", {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.solar_kwh2", "10.0", {"unit_of_measurement": "kWh"})
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "solar"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {
-        "solar": "sensor.solar_kwh",
-        "gap_seconds": 300, "deadband_w": 0, "export_fee": -0.035, "export_factor": 1.21})
+        "solar": "sensor.solar_kwh", "solar_power": "sensor.solar_w",
+        "name": "Garage", "entity_id": "sensor.solar_kwh2"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries(DOMAIN)[0]
@@ -116,6 +119,8 @@ async def test_flow_setup_and_sampling(hass, freezer):
     totals = await hass.async_add_executor_job(
         entry.runtime_data.ledger.totals, datetime(2000, 1, 1, tzinfo=timezone.utc), datetime(2100, 1, 1, tzinfo=timezone.utc))
     assert totals["solar"][0] < 1
+    assert entry.options["export_factor"] == 1.21  # settings kept when the solar step is saved
+    assert set(sampler.adapters) >= {"solar", "solar_power", "solar:garage"}
 
     assert await hass.config_entries.async_unload(entry.entry_id)
 

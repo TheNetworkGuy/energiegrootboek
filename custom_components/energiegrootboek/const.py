@@ -11,6 +11,7 @@ CONF_GRID_POWER = "grid_power"
 CONF_GRID_INVERT = "grid_invert"
 CONF_SOLAR = "solar"
 CONF_SOLAR_POWER = "solar_power"
+CONF_EXTRA_SOLAR = "extra_solar"  # [{name, entity_id, power_entity_id?}]
 CONF_PRICE_IMPORT = "price_import"
 CONF_PRICE_EXPORT = "price_export"
 CONF_PRICE_ATTRIBUTE = "price_attribute"

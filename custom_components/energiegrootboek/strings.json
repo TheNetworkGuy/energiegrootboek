@@ -49,23 +49,46 @@
   "options": {
     "step": {
       "init": {
-        "title": "Settings",
+        "title": "Energiegrootboek",
+        "menu_options": {
+          "settings": "Measurement and export price",
+          "solar": "Solar installations",
+          "consumers": "Consumers"
+        }
+      },
+      "settings": {
+        "title": "Measurement and export price",
         "data": {
           "gap_seconds": "Gap after (seconds without a reading)",
           "deadband_w": "Dead band for power sensors (W)",
+          "export_fee": "Export price: fee added to the price (EUR/kWh)",
+          "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)"
+        }
+      },
+      "solar": {
+        "title": "Solar installations",
+        "data": {
+          "solar": "Main installation: energy counter (kWh) or power (W)",
+          "solar_power": "Main installation, timing (optional): power sensor (W) that spreads a coarse counter over time",
+          "remove": "Remove extra installations",
+          "name": "Extra installation: name",
+          "entity_id": "Extra installation: energy counter (kWh) or power (W)",
+          "power_entity_id": "Extra installation, timing (optional): power sensor (W)"
+        }
+      },
+      "consumers": {
+        "title": "Consumers",
+        "data": {
           "remove": "Remove consumers",
           "name": "New consumer: name",
-          "entity_id": "New consumer: meter",
-          "export_fee": "Export price: fee added to the price (EUR/kWh)",
-          "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)",
-          "solar": "Solar production: energy counter (kWh) or power (W)",
-          "solar_power": "Solar timing (optional): power sensor (W) that spreads a coarse solar counter over time"
+          "entity_id": "New consumer: meter"
         }
       }
     },
     "error": {
       "invalid_meter": "A sensor has no energy (kWh) or power (W) unit, or does not fit the chosen grid mode.",
-      "consumer_incomplete": "Fill in both a name and a meter, or leave both empty."
+      "consumer_incomplete": "Fill in both a name and a meter, or leave both empty.",
+      "solar_incomplete": "Fill in a name and a meter for the extra installation, or leave all its fields empty."
     }
   },
   "selector": {

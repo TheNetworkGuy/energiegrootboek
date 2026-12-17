@@ -49,8 +49,12 @@ month, so you can validate the data on a dashboard:
 - the allocation runs per quarter hour (the price slot). Export not yet explained by solar is carried
   over for up to two hours, so a solar counter that counts in coarse steps (e.g. 0.1 kWh) still adds up.
   `imbalance` counts what could not be matched; over a day it should be close to zero.
-- the solar meter can be an energy counter (kWh) or a power sensor (W); you can switch it under
-  *Configure*. A power sensor gives finer timing, a counter gives the exact total. `without price` counts kWh for which no price slot was stored.
+- the solar meter can be an energy counter (kWh) or a power sensor (W). A counter gives the exact
+  total; a power sensor gives finer timing. Best of both: a counter plus an optional **timing sensor**
+  (power, W). Each counter step is then spread over the minutes since the previous step, following
+  the power profile, so the total stays exactly the counter's.
+- more solar installations (e.g. a second inverter) can be added under *Configure → Solar
+  installations*, each with its own counter and optional timing sensor; they are added up. `without price` counts kWh for which no price slot was stored.
 
 Sensors: `sensor.energiegrootboek_<metric>_today` / `_month` for import, export, solar, solar used
 locally, house, house from solar, each consumer (total, from solar, from grid, cost), import cost, export

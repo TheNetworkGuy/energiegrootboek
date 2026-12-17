@@ -81,17 +81,25 @@ def build_specs(config: dict[str, Any], unit_of: Callable[[str], str | None]) ->
     else:
         raise ValueError(f"unknown grid mode {mode}")
 
-    solar = config.get("solar")
-    if solar:
-        specs.append(ChannelSpec("solar", solar, kind_for(solar)))
-    shape = config.get("solar_power")
-    if shape:
-        # optional: a power sensor that only provides the timing of a coarse solar counter
-        if not solar or kind_for(solar) != "counter":
-            raise ValueError("solar_power needs a solar energy counter")
-        if unit_kind(unit_of(shape)) != "power":
-            raise ValueError(f"{shape}: the solar timing sensor must be a power sensor")
-        specs.append(ChannelSpec("solar_power", shape, "power"))
+    def add_solar(suffix: str, counter: str | None, power: str | None) -> None:
+        if counter:
+            specs.append(ChannelSpec("solar" + suffix, counter, kind_for(counter)))
+        if power:
+            # optional: a power sensor that only provides the timing of a coarse solar counter
+            if not counter or kind_for(counter) != "counter":
+                raise ValueError("a solar timing sensor needs a solar energy counter")
+            if unit_kind(unit_of(power)) != "power":
+                raise ValueError(f"{power}: the solar timing sensor must be a power sensor")
+            specs.append(ChannelSpec("solar_power" + suffix, power, "power"))
+
+    add_solar("", config.get("solar"), config.get("solar_power"))
+    seen_solar: set[str] = set()
+    for inst in config.get("extra_solar", []):
+        slug = slugify(inst["name"])
+        if slug in seen_solar:
+            raise ValueError(f"duplicate solar installation name {inst['name']}")
+        seen_solar.add(slug)
+        add_solar(f":{slug}", inst["entity_id"], inst.get("power_entity_id"))
 
     seen: set[str] = set()
     for consumer in config.get("consumers", []):
@@ -115,6 +123,16 @@ def make_adapter(spec: ChannelSpec, unit: str, gap_seconds: float = 300.0, deadb
     )
 
 
+def is_solar_channel(channel: str) -> bool:
+    """Energy channels of solar installations (not their timing sensors)."""
+    return channel == "solar" or channel.startswith("solar:")
+
+
+def solar_key(channel: str) -> str:
+    """Installation key of a solar or solar timing channel ('' = the main one)."""
+    return channel.split(":", 1)[1] if ":" in channel else ""
+
+
 def normalize(totals: dict[str, tuple[float, float]]) -> dict[str, Any]:
     """Map channel totals (pos, neg) to physical flows in kWh."""
     def pos(ch: str) -> float:
@@ -129,6 +147,6 @@ def normalize(totals: dict[str, tuple[float, float]]) -> dict[str, Any]:
     return {
         "import": pos("grid_import") + pos("grid"),
         "export": pos("grid_export") + neg("grid"),
-        "solar": pos("solar"),
+        "solar": sum(pos(ch) for ch in totals if is_solar_channel(ch)),
         "consumers": consumers,
     }

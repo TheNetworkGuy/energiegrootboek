@@ -49,23 +49,46 @@
   "options": {
     "step": {
       "init": {
-        "title": "Instellingen",
+        "title": "Energiegrootboek",
+        "menu_options": {
+          "settings": "Meting en terugleverprijs",
+          "solar": "Zonne-installaties",
+          "consumers": "Verbruikers"
+        }
+      },
+      "settings": {
+        "title": "Meting en terugleverprijs",
         "data": {
           "gap_seconds": "Gat na (seconden zonder meting)",
-          "deadband_w": "Dode zone vermogenssensoren (W)",
+          "deadband_w": "Dode zone voor vermogenssensoren (W)",
+          "export_fee": "Terugleverprijs: vergoeding bij de prijs opgeteld (EUR/kWh)",
+          "export_factor": "Terugleverprijs: factor na de vergoeding (bijv. 1,21 voor btw)"
+        }
+      },
+      "solar": {
+        "title": "Zonne-installaties",
+        "data": {
+          "solar": "Hoofdinstallatie: energieteller (kWh) of vermogen (W)",
+          "solar_power": "Hoofdinstallatie, timing (optioneel): vermogenssensor (W) die een grove teller over de tijd verdeelt",
+          "remove": "Extra installaties verwijderen",
+          "name": "Extra installatie: naam",
+          "entity_id": "Extra installatie: energieteller (kWh) of vermogen (W)",
+          "power_entity_id": "Extra installatie, timing (optioneel): vermogenssensor (W)"
+        }
+      },
+      "consumers": {
+        "title": "Verbruikers",
+        "data": {
           "remove": "Verbruikers verwijderen",
           "name": "Nieuwe verbruiker: naam",
-          "entity_id": "Nieuwe verbruiker: meter",
-          "export_fee": "Terugleverprijs: vergoeding bij de prijs (EUR/kWh)",
-          "export_factor": "Terugleverprijs: factor na de vergoeding (bijv. 1,21 voor btw)",
-          "solar": "Opwek zon: energieteller (kWh) of vermogen (W)",
-          "solar_power": "Timing zon (optioneel): vermogenssensor (W) die een grove zonneteller over de tijd verdeelt"
+          "entity_id": "Nieuwe verbruiker: meter"
         }
       }
     },
     "error": {
       "invalid_meter": "Een sensor heeft geen energie- (kWh) of vermogenseenheid (W), of past niet bij de gekozen netmeting.",
-      "consumer_incomplete": "Vul een naam én een meter in, of laat beide leeg."
+      "consumer_incomplete": "Vul een naam én een meter in, of laat beide leeg.",
+      "solar_incomplete": "Vul voor de extra installatie een naam en een meter in, of laat alle velden leeg."
     }
   },
   "selector": {

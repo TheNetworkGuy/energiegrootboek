@@ -27,6 +27,7 @@ from .const import (
     CONF_PRICE_IMPORT,
     CONF_SOLAR,
     CONF_SOLAR_POWER,
+    CONF_EXTRA_SOLAR,
     DEFAULT_DEADBAND_W,
     DEFAULT_EXPORT_FACTOR,
     DEFAULT_EXPORT_FEE,
@@ -156,42 +157,37 @@ class EnergiegrootboekConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EnergiegrootboekOptionsFlow(OptionsFlow):
-    """Tune measurement settings and add or remove consumers."""
+    """Settings, solar installations and consumers, each in its own step."""
+
+    def _current(self) -> dict[str, Any]:
+        return {**self.config_entry.data, **self.config_entry.options}
+
+    def _save(self, changes: dict[str, Any]) -> ConfigFlowResult | str:
+        """Validate the merged config; store it or return an error key."""
+        options = {**self.config_entry.options, **changes}
+        if (err := _validate(self.hass, {**self.config_entry.data, **options})) is not None:
+            return err
+        return self.async_create_entry(data=options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        current = {**self.config_entry.data, **self.config_entry.options}
-        consumers: list[dict[str, str]] = list(current.get(CONF_CONSUMERS, []))
+        return self.async_show_menu(step_id="init", menu_options=["settings", "solar", "consumers"])
+
+    async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            remove = set(user_input.get("remove", []))
-            kept = [c for c in consumers if slugify(c["name"]) not in remove]
-            name = (user_input.get("name") or "").strip()
-            entity_id = user_input.get("entity_id")
-            if name and entity_id:
-                kept.append({"name": name, "entity_id": entity_id})
-            elif name or entity_id:
-                errors["base"] = "consumer_incomplete"
-            options = {
-                CONF_SOLAR: user_input.get(CONF_SOLAR),
-                CONF_SOLAR_POWER: user_input.get(CONF_SOLAR_POWER),
+            result = self._save({
                 CONF_GAP_SECONDS: user_input[CONF_GAP_SECONDS],
                 CONF_DEADBAND_W: user_input[CONF_DEADBAND_W],
                 CONF_EXPORT_FEE: user_input[CONF_EXPORT_FEE],
                 CONF_EXPORT_FACTOR: user_input[CONF_EXPORT_FACTOR],
-                CONF_CONSUMERS: kept,
-            }
-            if not errors and (err := _validate(self.hass, {**current, **options})) is not None:
-                errors["base"] = err
-            if not errors:
-                return self.async_create_entry(data=options)
-
+            })
+            if not isinstance(result, str):
+                return result
+            errors["base"] = result
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=vol.Schema({
-                vol.Optional(CONF_SOLAR, description={"suggested_value": current.get(CONF_SOLAR)}):
-                    SENSOR,
-                vol.Optional(CONF_SOLAR_POWER,
-                             description={"suggested_value": current.get(CONF_SOLAR_POWER)}): SENSOR,
                 vol.Required(CONF_GAP_SECONDS,
                              default=current.get(CONF_GAP_SECONDS, DEFAULT_GAP_SECONDS)):
                     vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
@@ -204,6 +200,76 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
                 vol.Required(CONF_EXPORT_FACTOR,
                              default=current.get(CONF_EXPORT_FACTOR, DEFAULT_EXPORT_FACTOR)):
                     vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
+            }),
+            errors=errors,
+        )
+
+    async def async_step_solar(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self._current()
+        extra: list[dict[str, str]] = list(current.get(CONF_EXTRA_SOLAR, []))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            remove = set(user_input.get("remove", []))
+            kept = [i for i in extra if slugify(i["name"]) not in remove]
+            name = (user_input.get("name") or "").strip()
+            entity_id = user_input.get("entity_id")
+            if name and entity_id:
+                inst = {"name": name, "entity_id": entity_id}
+                if user_input.get("power_entity_id"):
+                    inst["power_entity_id"] = user_input["power_entity_id"]
+                kept.append(inst)
+            elif name or entity_id or user_input.get("power_entity_id"):
+                errors["base"] = "solar_incomplete"
+            if not errors:
+                result = self._save({
+                    CONF_SOLAR: user_input.get(CONF_SOLAR),
+                    CONF_SOLAR_POWER: user_input.get(CONF_SOLAR_POWER),
+                    CONF_EXTRA_SOLAR: kept,
+                })
+                if not isinstance(result, str):
+                    return result
+                errors["base"] = result
+        return self.async_show_form(
+            step_id="solar",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_SOLAR, description={"suggested_value": current.get(CONF_SOLAR)}):
+                    SENSOR,
+                vol.Optional(CONF_SOLAR_POWER,
+                             description={"suggested_value": current.get(CONF_SOLAR_POWER)}): SENSOR,
+                vol.Optional("remove", default=[]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{"value": slugify(i["name"]), "label": i["name"]} for i in extra],
+                        multiple=True,
+                    )
+                ),
+                vol.Optional("name"): str,
+                vol.Optional("entity_id"): SENSOR,
+                vol.Optional("power_entity_id"): SENSOR,
+            }),
+            errors=errors,
+        )
+
+    async def async_step_consumers(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self._current()
+        consumers: list[dict[str, str]] = list(current.get(CONF_CONSUMERS, []))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            remove = set(user_input.get("remove", []))
+            kept = [c for c in consumers if slugify(c["name"]) not in remove]
+            name = (user_input.get("name") or "").strip()
+            entity_id = user_input.get("entity_id")
+            if name and entity_id:
+                kept.append({"name": name, "entity_id": entity_id})
+            elif name or entity_id:
+                errors["base"] = "consumer_incomplete"
+            if not errors:
+                result = self._save({CONF_CONSUMERS: kept})
+                if not isinstance(result, str):
+                    return result
+                errors["base"] = result
+        return self.async_show_form(
+            step_id="consumers",
+            data_schema=vol.Schema({
                 vol.Optional("remove", default=[]): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[{"value": slugify(c["name"]), "label": c["name"]} for c in consumers],

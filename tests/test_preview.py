@@ -161,7 +161,8 @@ def test_realistic_day_with_step_counter_balances():
 
 def shaped(minute, solar=0.0, power=0.0, **kw):
     x = iv(minute, solar=solar, **kw)
-    x.solar_power_kwh = power
+    x.solar_parts = {"": solar}
+    x.solar_power_parts = {"": power}
     return x
 
 
@@ -196,3 +197,26 @@ def test_shape_solar_gives_ev_its_solar_in_the_right_quarter():
     assert t.imbalance_kwh == pytest.approx(0)
     assert t.consumers_solar_kwh["auto"] > 0
     assert t.house_kwh + t.consumers_kwh["auto"] == pytest.approx(t.import_kwh + t.solar_kwh - t.export_kwh)
+
+
+def test_two_installations_shaped_separately():
+    """Installation A has a coarse counter + timing sensor, B a fine counter without one."""
+    ivs = []
+    for m in (1, 2):
+        x = iv(m, solar=(0.1 if m == 2 else 0.0) + 0.01)
+        x.solar_parts = {"": 0.1 if m == 2 else 0.0, "garage": 0.01}
+        x.solar_power_parts = {"": 0.05}
+        ivs.append(x)
+    out = shape_solar(ivs)
+    assert [round(x.solar_kwh, 6) for x in out] == [0.06, 0.06]
+    assert out[0].solar_parts == pytest.approx({"": 0.05, "garage": 0.01})
+
+
+def test_intervals_from_rows_extra_solar():
+    rows = [("2027-06-01T12:01:00+00:00", "solar", 0.1, 0.0),
+            ("2027-06-01T12:01:00+00:00", "solar:garage", 0.02, 0.0),
+            ("2027-06-01T12:01:00+00:00", "solar_power:garage", 0.03, 0.0)]
+    [x] = intervals_from_rows(rows)
+    assert x.solar_kwh == pytest.approx(0.12)
+    assert x.solar_parts == {"": 0.1, "garage": 0.02}
+    assert x.solar_power_parts == {"garage": 0.03}

@@ -72,3 +72,17 @@ def test_solar_power_needs_counter_and_power_unit():
         build_specs({**base, "solar_power": "sensor.temp"}, units.get)
     with pytest.raises(ValueError):
         build_specs({**base, "solar": "sensor.pv_w", "solar_power": "sensor.pv_w"}, units.get)
+
+
+def test_extra_solar_installations():
+    from core.channels import build_specs, normalize
+    units = {"sensor.imp": "kWh", "sensor.pv": "kWh", "sensor.pv2": "kWh", "sensor.pv2_w": "W"}
+    cfg = {"grid_mode": "two_sensors", "grid_import": "sensor.imp", "solar": "sensor.pv",
+           "extra_solar": [{"name": "Garage", "entity_id": "sensor.pv2", "power_entity_id": "sensor.pv2_w"}]}
+    specs = build_specs(cfg, units.get)
+    assert [s.channel for s in specs] == ["grid_import", "solar", "solar:garage", "solar_power:garage"]
+    flows = normalize({"solar": (1.0, 0), "solar:garage": (0.5, 0), "solar_power:garage": (0.4, 0)})
+    assert flows["solar"] == pytest.approx(1.5)
+    cfg["extra_solar"].append({"name": "garage", "entity_id": "sensor.pv"})
+    with pytest.raises(ValueError):
+        build_specs(cfg, units.get)
