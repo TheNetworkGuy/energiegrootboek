@@ -1,0 +1,111 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from core.ledger import Ledger, SampleRow
+from core.prices import PriceSlot
+from core.preview import Interval, allocate, intervals_from_rows, price_lookup, slot_start
+
+T0 = datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def const(p):
+    return lambda ts: p
+
+
+def iv(minute, imp=0.0, exp=0.0, solar=0.0, **consumers):
+    return Interval(T0 + timedelta(minutes=minute), imp, exp, solar, consumers)
+
+
+def test_no_solar_ev_pays_import_price():
+    t = allocate([iv(1, imp=0.2, auto=0.15)], const(0.30), const(0.10))
+    assert t.house_kwh == pytest.approx(0.05)
+    assert t.consumers_grid_kwh["auto"] == pytest.approx(0.15)
+    assert t.consumers_eur["auto"] == pytest.approx(0.045)
+    assert t.house_eur == pytest.approx(0.015)
+
+
+def test_solar_to_house_first_then_ev_at_export_price():
+    # solar 0.2, house 0.05, ev 0.1, export 0.05
+    t = allocate([iv(1, imp=0.0, exp=0.05, solar=0.2, auto=0.1)], const(0.30), const(0.08))
+    assert t.house_kwh == pytest.approx(0.05)
+    assert t.house_solar_kwh == pytest.approx(0.05)
+    assert t.consumers_solar_kwh["auto"] == pytest.approx(0.1)
+    assert t.consumers_eur["auto"] == pytest.approx(0.008)
+    assert t.export_eur == pytest.approx(0.004)
+    assert t.house_eur == pytest.approx(-0.004 - 0.008)
+
+
+def test_solar_never_below_zero_but_grid_negative_counts():
+    t = allocate([iv(1, imp=0.0, exp=0.0, solar=0.1, auto=0.1)], const(-0.05), const(-0.10))
+    assert t.consumers_eur["auto"] == 0.0
+    t2 = allocate([iv(1, imp=0.1, auto=0.1)], const(-0.05), const(-0.10))
+    assert t2.consumers_eur["auto"] == pytest.approx(-0.005)
+
+
+def test_partial_solar_split():
+    # solar 0.1 all used locally; house 0.06, ev 0.1 → ev gets 0.04 solar, 0.06 grid
+    t = allocate([iv(1, imp=0.06, solar=0.1, auto=0.1)], const(0.25), const(0.05))
+    assert t.consumers_solar_kwh["auto"] == pytest.approx(0.04)
+    assert t.consumers_grid_kwh["auto"] == pytest.approx(0.06)
+
+
+def test_two_consumers_pro_rata():
+    t = allocate([iv(1, imp=0.0, solar=0.4, a=0.3, b=0.1)], const(0.3), const(0.1))
+    assert t.house_kwh == 0
+    assert t.consumers_solar_kwh["a"] == pytest.approx(0.3)
+    assert t.consumers_solar_kwh["b"] == pytest.approx(0.1)
+
+
+def test_imbalance_counted_not_hidden():
+    t = allocate([iv(1, imp=0.0, exp=0.1, solar=0.0), iv(2, imp=0.05, auto=0.2)], const(0.3), const(0.1))
+    assert t.imbalance_kwh == pytest.approx(0.1 + 0.15)
+    assert t.house_kwh == 0
+
+
+def test_balance_over_a_day():
+    """kWh in == kWh out when there is no imbalance."""
+    ivs = [iv(m, imp=0.01 if m % 3 else 0.0, exp=0.005 if m % 3 == 0 else 0.0,
+              solar=0.02 if m % 3 == 0 else 0.0, auto=0.004) for m in range(1, 1441)]
+    t = allocate(ivs, const(0.3), const(0.1))
+    assert t.imbalance_kwh == pytest.approx(0)
+    consumed = t.house_kwh + sum(t.consumers_kwh.values())
+    assert consumed == pytest.approx(t.import_kwh + t.solar_kwh - t.export_kwh)
+
+
+def test_unpriced_counted():
+    t = allocate([iv(1, imp=0.1)], lambda ts: None, const(0.1))
+    assert t.unpriced_kwh == pytest.approx(0.1) and t.import_eur == 0
+
+
+def test_intervals_from_rows_and_lookup():
+    end = (T0 + timedelta(minutes=1)).isoformat()
+    rows = [(end, "grid_import", 0.1, 0), (end, "grid", 0.02, 0.03), (end, "solar", 0.05, 0),
+            (end, "consumer:auto", 0.04, 0)]
+    [one] = intervals_from_rows(rows)
+    assert one.import_kwh == pytest.approx(0.12) and one.export_kwh == pytest.approx(0.03)
+    assert one.consumers == {"auto": 0.04}
+    lookup = price_lookup({slot_start(T0): 0.10}, fee=-0.035, factor=1.21)
+    assert lookup(T0 + timedelta(minutes=14)) == pytest.approx((0.10 - 0.035) * 1.21)
+    assert lookup(T0 + timedelta(minutes=15)) is None
+
+
+def test_end_to_end_with_ledger(tmp_path):
+    lg = Ledger(str(tmp_path / "x.db"))
+    lg.open()
+    rows = []
+    for m in range(1, 31):
+        s, e = T0 + timedelta(minutes=m - 1), T0 + timedelta(minutes=m)
+        rows += [SampleRow(s, e, "grid_import", 0.01, 0, "ok"),
+                 SampleRow(s, e, "consumer:auto", 0.005, 0, "ok"),
+                 SampleRow(s, e, "solar", 99, 0, "suspect")]
+    lg.append_samples(rows)
+    lg.append_prices("import", "p", [PriceSlot(T0, T0 + timedelta(minutes=15), 0.2),
+                                      PriceSlot(T0 + timedelta(minutes=15), T0 + timedelta(minutes=30), 0.4)])
+    t = allocate(intervals_from_rows(lg.rows_between(T0, T0 + timedelta(hours=1))),
+                 price_lookup(lg.price_map("import", T0, T0 + timedelta(hours=1))), const(0.0))
+    assert t.solar_kwh == 0  # suspect rows excluded
+    assert t.import_kwh == pytest.approx(0.3)
+    # minute 1..15 end in slot 1 (ts_end - 30 s), 16..30 in slot 2
+    assert t.import_eur == pytest.approx(15 * 0.01 * 0.2 + 15 * 0.01 * 0.4)
+    lg.close()

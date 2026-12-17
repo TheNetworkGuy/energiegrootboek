@@ -4,7 +4,9 @@
       "user": {
         "title": "Grid connection",
         "description": "How does your meter report grid import and export?",
-        "data": { "grid_mode": "Grid metering" }
+        "data": {
+          "grid_mode": "Grid metering"
+        }
       },
       "grid": {
         "title": "Grid sensors",
@@ -39,7 +41,9 @@
       "invalid_meter": "A sensor has no energy (kWh) or power (W) unit, or does not fit the chosen grid mode.",
       "consumer_incomplete": "Fill in both a name and a meter, or leave both empty."
     },
-    "abort": { "already_configured": "Energiegrootboek is already set up." }
+    "abort": {
+      "already_configured": "Energiegrootboek is already set up."
+    }
   },
   "options": {
     "step": {
@@ -50,7 +54,9 @@
           "deadband_w": "Dead band for power sensors (W)",
           "remove": "Remove consumers",
           "name": "New consumer: name",
-          "entity_id": "New consumer: meter"
+          "entity_id": "New consumer: meter",
+          "export_fee": "Export price: fee added to the price (EUR/kWh)",
+          "export_factor": "Export price: factor after the fee (e.g. 1.21 for VAT)"
         }
       }
     },
@@ -67,8 +73,5 @@
         "signed_power": "One power sensor, positive and negative"
       }
     }
-  },
-  "entity": {
-    "sensor": { "last_sample": { "name": "Last sample" } }
   }
 }

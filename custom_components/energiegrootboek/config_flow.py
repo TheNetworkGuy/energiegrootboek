@@ -13,6 +13,8 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_CONSUMERS,
     CONF_DEADBAND_W,
+    CONF_EXPORT_FACTOR,
+    CONF_EXPORT_FEE,
     CONF_GAP_SECONDS,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -25,6 +27,8 @@ from .const import (
     CONF_PRICE_IMPORT,
     CONF_SOLAR,
     DEFAULT_DEADBAND_W,
+    DEFAULT_EXPORT_FACTOR,
+    DEFAULT_EXPORT_FEE,
     DEFAULT_GAP_SECONDS,
     DEFAULT_PRICE_ATTRIBUTE,
     DOMAIN,
@@ -168,6 +172,8 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
             options = {
                 CONF_GAP_SECONDS: user_input[CONF_GAP_SECONDS],
                 CONF_DEADBAND_W: user_input[CONF_DEADBAND_W],
+                CONF_EXPORT_FEE: user_input[CONF_EXPORT_FEE],
+                CONF_EXPORT_FACTOR: user_input[CONF_EXPORT_FACTOR],
                 CONF_CONSUMERS: kept,
             }
             if not errors and (err := _validate(self.hass, {**current, **options})) is not None:
@@ -184,6 +190,12 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
                 vol.Required(CONF_DEADBAND_W,
                              default=current.get(CONF_DEADBAND_W, DEFAULT_DEADBAND_W)):
                     vol.All(vol.Coerce(float), vol.Range(min=0, max=500)),
+                vol.Required(CONF_EXPORT_FEE,
+                             default=current.get(CONF_EXPORT_FEE, DEFAULT_EXPORT_FEE)):
+                    vol.All(vol.Coerce(float), vol.Range(min=-1, max=1)),
+                vol.Required(CONF_EXPORT_FACTOR,
+                             default=current.get(CONF_EXPORT_FACTOR, DEFAULT_EXPORT_FACTOR)):
+                    vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
                 vol.Optional("remove", default=[]): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[{"value": slugify(c["name"]), "label": c["name"]} for c in consumers],

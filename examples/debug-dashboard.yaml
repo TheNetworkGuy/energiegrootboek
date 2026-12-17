@@ -1,0 +1,320 @@
+# Debug dashboard for Energiegrootboek (preview sensors).
+# Assumes one consumer named "Auto"; replace auto_ with your consumer's slug.
+# Paste in a new dashboard: Edit -> three dots -> Raw configuration editor.
+{
+  "views": [
+    {
+      "title": "Energiegrootboek (debug)",
+      "path": "debug",
+      "type": "sections",
+      "max_columns": 4,
+      "badges": [
+        {
+          "type": "entity",
+          "entity": "sensor.energiegrootboek_import_price"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.energiegrootboek_export_price"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.energiegrootboek_last_sample"
+        }
+      ],
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Today: flows (kWh)"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_import_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_export_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_solar_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_solar_self_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_solar_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_solar_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_grid_kwh_today"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Today: amounts (EUR)"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_import_eur_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_export_eur_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_net_eur_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_eur_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_eur_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_imbalance_kwh_today"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_unpriced_kwh_today"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "This month: flows (kWh)"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_import_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_export_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_solar_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_solar_self_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_solar_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_solar_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_grid_kwh_month"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "This month: amounts (EUR)"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_import_eur_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_export_eur_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_net_eur_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_house_eur_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_auto_eur_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_imbalance_kwh_month"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energiegrootboek_unpriced_kwh_month"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Today over time"
+            },
+            {
+              "type": "history-graph",
+              "title": "Cumulative kWh today",
+              "hours_to_show": 24,
+              "entities": [
+                "sensor.energiegrootboek_import_kwh_today",
+                "sensor.energiegrootboek_export_kwh_today",
+                "sensor.energiegrootboek_solar_kwh_today",
+                "sensor.energiegrootboek_house_kwh_today",
+                "sensor.energiegrootboek_auto_kwh_today"
+              ]
+            },
+            {
+              "type": "history-graph",
+              "title": "EUR today",
+              "hours_to_show": 24,
+              "entities": [
+                "sensor.energiegrootboek_net_eur_today",
+                "sensor.energiegrootboek_house_eur_today",
+                "sensor.energiegrootboek_auto_eur_today"
+              ]
+            },
+            {
+              "type": "history-graph",
+              "title": "Prices",
+              "hours_to_show": 24,
+              "entities": [
+                "sensor.energiegrootboek_import_price",
+                "sensor.energiegrootboek_export_price"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Per day"
+            },
+            {
+              "type": "statistics-graph",
+              "title": "kWh per day",
+              "chart_type": "bar",
+              "period": "day",
+              "days_to_show": 30,
+              "stat_types": [
+                "change"
+              ],
+              "entities": [
+                "sensor.energiegrootboek_import_kwh_today",
+                "sensor.energiegrootboek_export_kwh_today",
+                "sensor.energiegrootboek_house_kwh_today",
+                "sensor.energiegrootboek_auto_kwh_today"
+              ]
+            },
+            {
+              "type": "statistics-graph",
+              "title": "EUR per day",
+              "chart_type": "bar",
+              "period": "day",
+              "days_to_show": 30,
+              "stat_types": [
+                "change"
+              ],
+              "entities": [
+                "sensor.energiegrootboek_net_eur_today",
+                "sensor.energiegrootboek_house_eur_today",
+                "sensor.energiegrootboek_auto_eur_today"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Ledger health"
+            },
+            {
+              "type": "entities",
+              "entities": [
+                {
+                  "entity": "sensor.energiegrootboek_last_sample"
+                },
+                {
+                  "type": "attribute",
+                  "entity": "sensor.energiegrootboek_last_sample",
+                  "attribute": "samples",
+                  "name": "Samples"
+                },
+                {
+                  "type": "attribute",
+                  "entity": "sensor.energiegrootboek_last_sample",
+                  "attribute": "flagged",
+                  "name": "Flagged"
+                },
+                {
+                  "type": "attribute",
+                  "entity": "sensor.energiegrootboek_last_sample",
+                  "attribute": "price_slots",
+                  "name": "Price slots"
+                },
+                {
+                  "type": "attribute",
+                  "entity": "sensor.energiegrootboek_last_sample",
+                  "attribute": "prices_until",
+                  "name": "Prices until"
+                },
+                {
+                  "type": "attribute",
+                  "entity": "sensor.energiegrootboek_last_sample",
+                  "attribute": "last_error",
+                  "name": "Last error"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

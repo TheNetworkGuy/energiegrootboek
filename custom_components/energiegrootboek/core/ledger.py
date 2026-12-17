@@ -225,6 +225,31 @@ class Ledger:
             rows = self.conn.execute(sql, (_utc(start), _utc(end))).fetchall()
         return {ch: (p or 0.0, n or 0.0) for ch, p, n in rows}
 
+    def rows_between(self, start: datetime, end: datetime) -> list[tuple[str, str, float, float]]:
+        """Usable samples (ts_end, channel, pos, neg) ending in [start, end)."""
+        with self._lock:
+            return self.conn.execute(
+                "SELECT ts_end, channel, pos_kwh, neg_kwh FROM samples "
+                "WHERE ts_end >= ? AND ts_end < ? AND quality IN ('ok','reset','gap') "
+                "ORDER BY ts_end",
+                (_utc(start), _utc(end)),
+            ).fetchall()
+
+    def price_map(self, kind: str, start: datetime, end: datetime, source: str | None = None) -> dict[datetime, float]:
+        """Slot start (UTC datetime) → price for slots overlapping [start, end)."""
+        sql = "SELECT slot_start, eur_per_kwh FROM prices WHERE kind=? AND slot_end > ? AND slot_start < ?"
+        args: list[Any] = [kind, _utc(start), _utc(end)]
+        if source:
+            sql += " AND source=?"
+            args.append(source)
+        sql += " ORDER BY captured"
+        with self._lock:
+            rows = self.conn.execute(sql, args).fetchall()
+        out: dict[datetime, float] = {}
+        for slot, price in rows:
+            out.setdefault(datetime.fromisoformat(slot), price)
+        return out
+
     def stats(self) -> dict[str, Any]:
         with self._lock:
             c = self.conn

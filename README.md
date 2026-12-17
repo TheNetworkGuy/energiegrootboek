@@ -38,6 +38,26 @@ Any meter can be an **energy counter** (kWh, Wh, MWh) or a **power sensor** (W, 
 block every UPDATE and DELETE. A price that changes after it was stored is not overwritten; the revision is
 logged as an event. All later calculations can be redone from this file. **Include it in your backups.**
 
+## Preview allocation (v0.2.0)
+Until the full calculation core is ready, a simple preview runs on every sample, for today and for this
+month, so you can validate the data on a dashboard:
+
+- solar goes to the house first, the rest to the consumers (pro rata), the remainder was exported
+- a consumer pays the import price of each slot for grid energy (negative prices count) and the export
+  price for solar energy (never below 0)
+- house cost = energy bill (import cost − export revenue) − consumer costs; fixed costs are not included
+- `imbalance` counts kWh that do not add up within one sample (meters update at different moments);
+  over a day it should be small. `without price` counts kWh for which no price slot was stored.
+
+Sensors: `sensor.energiegrootboek_<metric>_today` / `_month` for import, export, solar, solar used
+locally, house, house from solar, each consumer (total, from solar, from grid, cost), import cost, export
+revenue, energy bill and house cost, plus the current import and export price.
+
+Export price formula (options): `(price sensor + fee) × factor`. Example: a raw market price with a
+supplier fee of −0.035 EUR/kWh and 21% VAT → fee `-0.035`, factor `1.21`.
+
+A ready-made debug dashboard is in [`examples/debug-dashboard.yaml`](examples/debug-dashboard.yaml).
+
 ## Installation
 Add this repository as a custom repository in the Home Assistant Marketplace (category: integration),
 install, restart, then *Settings → Devices & services → Add integration → Energiegrootboek*.
@@ -46,6 +66,7 @@ Manual: copy `custom_components/energiegrootboek` into your `config/custom_compo
 
 ## Roadmap
 1. ✅ Sampler and append-only ledger
+1b. ✅ Preview allocation and debug dashboard
 2. Calculation core: per-slot flow solving (solar → house first by default, configurable priorities),
    consumers valued at import price, solar to a consumer valued at the export price (never below 0),
    negative prices honoured for grid charging

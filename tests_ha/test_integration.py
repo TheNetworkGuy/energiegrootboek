@@ -78,6 +78,26 @@ async def test_flow_setup_and_sampling(hass, freezer):
     assert state is not None and state.state not in ("unknown", "unavailable")
     assert "consumer:auto" in state.attributes["channels"]
 
+    # preview sensors
+    def val(key):
+        return float(hass.states.get(f"sensor.energiegrootboek_{key}").state)
+
+    assert abs(val("import_kwh_today") - 0.3) < 1e-6
+    assert abs(val("auto_kwh_today") - 0.15) < 1e-6
+    assert val("import_eur_today") > 0
+    assert abs(val("auto_eur_today") + val("house_eur_today") - val("net_eur_today")) < 1e-4
+    assert hass.states.get("sensor.energiegrootboek_import_price").state not in ("unknown", "unavailable")
+
+    # options: export price formula
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "gap_seconds": 300, "deadband_w": 0, "export_fee": -0.035, "export_factor": 1.21})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.options["export_factor"] == 1.21
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

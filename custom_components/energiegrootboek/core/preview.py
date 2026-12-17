@@ -1,0 +1,150 @@
+"""Preview allocation (pure Python).
+
+A first, simple version of the calculation core, meant for validation
+dashboards while the full core (phase 2) is built:
+
+- per sample interval, solar goes to the house first, the rest to the
+  consumers (pro rata), whatever remains was exported
+- consumer energy from the grid costs the import price of that slot
+  (negative prices count), consumer energy from solar costs the export
+  price of that slot, never below 0
+- no battery yet
+
+Meters do not update at the same moment, so a single interval can look
+impossible (export larger than solar, consumers larger than the measured
+load). Those kWh are counted as ``imbalance`` instead of being hidden; over
+a day they should be small.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Iterable
+
+SLOT = timedelta(minutes=15)
+
+
+def slot_start(ts: datetime) -> datetime:
+    ts = ts.astimezone(timezone.utc)
+    return ts.replace(minute=ts.minute - ts.minute % 15, second=0, microsecond=0)
+
+
+@dataclass
+class Interval:
+    end: datetime
+    import_kwh: float = 0.0
+    export_kwh: float = 0.0
+    solar_kwh: float = 0.0
+    consumers: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class Totals:
+    import_kwh: float = 0.0
+    export_kwh: float = 0.0
+    solar_kwh: float = 0.0
+    solar_self_kwh: float = 0.0
+    house_kwh: float = 0.0
+    house_solar_kwh: float = 0.0
+    imbalance_kwh: float = 0.0
+    unpriced_kwh: float = 0.0
+    import_eur: float = 0.0
+    export_eur: float = 0.0
+    consumers_kwh: dict[str, float] = field(default_factory=dict)
+    consumers_solar_kwh: dict[str, float] = field(default_factory=dict)
+    consumers_grid_kwh: dict[str, float] = field(default_factory=dict)
+    consumers_eur: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def net_eur(self) -> float:
+        """What the supplier charges for energy (without fixed costs)."""
+        return self.import_eur - self.export_eur
+
+    @property
+    def house_eur(self) -> float:
+        """House = supplier bill minus everything allocated to consumers."""
+        return self.net_eur - sum(self.consumers_eur.values())
+
+
+def allocate(
+    intervals: Iterable[Interval],
+    import_price: Callable[[datetime], float | None],
+    export_price: Callable[[datetime], float | None],
+) -> Totals:
+    t = Totals()
+    for iv in intervals:
+        imp, exp, solar = iv.import_kwh, iv.export_kwh, iv.solar_kwh
+        consumers = {k: max(v, 0.0) for k, v in iv.consumers.items()}
+        cons_total = sum(consumers.values())
+
+        solar_self = max(solar - exp, 0.0)
+        imbalance = max(exp - solar, 0.0)
+        load = imp + solar_self
+        house = load - cons_total
+        if house < 0:
+            imbalance += -house
+            house = 0.0
+        house_solar = min(house, solar_self)
+        rest_solar = solar_self - house_solar
+
+        when = iv.end - timedelta(seconds=30)
+        p_imp = import_price(when)
+        p_exp = export_price(when)
+        if p_imp is None and (imp or cons_total):
+            t.unpriced_kwh += imp
+        if p_exp is None and exp:
+            t.unpriced_kwh += exp
+
+        t.import_kwh += imp
+        t.export_kwh += exp
+        t.solar_kwh += solar
+        t.solar_self_kwh += solar_self
+        t.house_kwh += house
+        t.house_solar_kwh += house_solar
+        t.imbalance_kwh += imbalance
+        t.import_eur += imp * (p_imp or 0.0)
+        t.export_eur += exp * (p_exp or 0.0)
+
+        for name, kwh in consumers.items():
+            share = kwh / cons_total if cons_total else 0.0
+            from_solar = min(kwh, rest_solar * share)
+            from_grid = kwh - from_solar
+            eur = from_grid * (p_imp or 0.0) + from_solar * max(p_exp or 0.0, 0.0)
+            t.consumers_kwh[name] = t.consumers_kwh.get(name, 0.0) + kwh
+            t.consumers_solar_kwh[name] = t.consumers_solar_kwh.get(name, 0.0) + from_solar
+            t.consumers_grid_kwh[name] = t.consumers_grid_kwh.get(name, 0.0) + from_grid
+            t.consumers_eur[name] = t.consumers_eur.get(name, 0.0) + eur
+    return t
+
+
+def intervals_from_rows(rows: Iterable[tuple[str, str, float, float]]) -> list[Interval]:
+    """Group ledger rows (ts_end, channel, pos, neg) by tick into intervals."""
+    by_end: dict[str, Interval] = {}
+    for ts_end, channel, pos, neg in rows:
+        iv = by_end.get(ts_end)
+        if iv is None:
+            iv = by_end[ts_end] = Interval(datetime.fromisoformat(ts_end))
+        if channel in ("grid_import",):
+            iv.import_kwh += pos
+        elif channel == "grid_export":
+            iv.export_kwh += pos
+        elif channel == "grid":
+            iv.import_kwh += pos
+            iv.export_kwh += neg
+        elif channel == "solar":
+            iv.solar_kwh += pos
+        elif channel.startswith("consumer:"):
+            name = channel.split(":", 1)[1]
+            iv.consumers[name] = iv.consumers.get(name, 0.0) + pos
+    return [by_end[k] for k in sorted(by_end)]
+
+
+def price_lookup(
+    slots: dict[datetime, float], fee: float = 0.0, factor: float = 1.0
+) -> Callable[[datetime], float | None]:
+    """Lookup by slot start (UTC); price = (stored + fee) × factor."""
+    def lookup(ts: datetime) -> float | None:
+        raw = slots.get(slot_start(ts))
+        return None if raw is None else (raw + fee) * factor
+    return lookup

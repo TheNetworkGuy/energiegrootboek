@@ -54,7 +54,9 @@
           "deadband_w": "Dode zone vermogenssensoren (W)",
           "remove": "Verbruikers verwijderen",
           "name": "Nieuwe verbruiker: naam",
-          "entity_id": "Nieuwe verbruiker: meter"
+          "entity_id": "Nieuwe verbruiker: meter",
+          "export_fee": "Terugleverprijs: vergoeding bij de prijs (EUR/kWh)",
+          "export_factor": "Terugleverprijs: factor na de vergoeding (bijv. 1,21 voor btw)"
         }
       }
     },
@@ -69,13 +71,6 @@
         "two_sensors": "Twee sensoren: afname en teruglevering",
         "net_counter": "Eén netto energieteller",
         "signed_power": "Eén vermogenssensor, positief en negatief"
-      }
-    }
-  },
-  "entity": {
-    "sensor": {
-      "last_sample": {
-        "name": "Laatste meting"
       }
     }
   }
