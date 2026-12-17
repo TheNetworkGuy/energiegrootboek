@@ -87,6 +87,8 @@ class Calculator:
         self.current_import_price: float | None = None
         self.current_export_price: float | None = None
         self.listeners: list[Callable[[], None]] = []
+        self._busy = False
+        self._again = False
 
     @property
     def today(self) -> Totals:
@@ -168,15 +170,27 @@ class Calculator:
         return out, starts, settled
 
     async def async_refresh(self, force_month: bool = False) -> None:
-        # ledger timestamps are truncated to whole seconds: look 1 s ahead
-        now = dt_util.utcnow() + timedelta(seconds=1)
+        """Recalculate; requests during a running calculation are coalesced into one more run."""
+        if self._busy:
+            self._again = True
+            return
+        self._busy = True
         try:
-            periods, starts, settled = await self.hass.async_add_executor_job(self.compute, now)
-            self.periods = periods
-            self.starts = {p: dt_util.as_local(s) for p, s in starts.items()}
-            self.settled_until = settled
-        except Exception:  # noqa: BLE001 - keep the sampler running
-            _LOGGER.exception("Calculation failed")
+            while True:
+                self._again = False
+                # ledger timestamps are truncated to whole seconds: look 1 s ahead
+                now = dt_util.utcnow() + timedelta(seconds=1)
+                try:
+                    periods, starts, settled = await self.hass.async_add_executor_job(self.compute, now)
+                    self.periods = periods
+                    self.starts = {p: dt_util.as_local(s) for p, s in starts.items()}
+                    self.settled_until = settled
+                except Exception:  # noqa: BLE001 - keep the sampler running
+                    _LOGGER.exception("Calculation failed")
+                if not self._again:
+                    break
+        finally:
+            self._busy = False
         for listener in self.listeners:
             listener()
 
