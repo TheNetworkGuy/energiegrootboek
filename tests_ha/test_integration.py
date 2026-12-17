@@ -21,7 +21,7 @@ def _set_meters(hass, imp, exp, ev, price_attr=None):
                                                     "prices": price_attr or []})
 
 
-async def test_flow_setup_and_sampling(hass):
+async def test_flow_setup_and_sampling(hass, freezer):
     for suffix in ("", "-wal", "-shm"):
         path = Path(hass.config.path("energiegrootboek.db" + suffix))
         if path.exists():
@@ -48,7 +48,8 @@ async def test_flow_setup_and_sampling(hass):
 
     for i in range(1, 4):
         _set_meters(hass, 100.0 + 0.1 * i, 50.0, 10.0 + 0.05 * i, slots)
-        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61 * i))
+        freezer.tick(timedelta(seconds=61))
+        async_fire_time_changed(hass)
         await hass.async_block_till_done()
 
     db = hass.config.path("energiegrootboek.db")
