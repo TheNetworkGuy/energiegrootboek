@@ -1,0 +1,16 @@
+export:
+  fields:
+    period:
+      default: day
+      selector:
+        select:
+          options:
+            - hour
+            - day
+            - month
+    start:
+      selector:
+        date:
+    end:
+      selector:
+        date:

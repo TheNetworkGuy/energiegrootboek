@@ -38,7 +38,7 @@ Any meter can be an **energy counter** (kWh, Wh, MWh) or a **power sensor** (W, 
 block every UPDATE and DELETE. A price that changes after it was stored is not overwritten; the revision is
 logged as an event. All later calculations can be redone from this file. **Include it in your backups.**
 
-## Preview allocation (v0.2.0)
+## Allocation
 Until the full calculation core is ready, a simple preview runs on every sample, for today and for this
 month, so you can validate the data on a dashboard:
 
@@ -65,6 +65,24 @@ supplier fee of −0.035 EUR/kWh and 21% VAT → fee `-0.035`, factor `1.21`.
 
 A ready-made debug dashboard is in [`examples/debug-dashboard.yaml`](examples/debug-dashboard.yaml).
 
+### Periods, cache and recalculation (v0.3)
+Sensors exist for **today, this month and this year**, plus averages (EUR/kWh per flow and consumer,
+solar share). Completed hours are cached in the ledger (`hour_totals`); only the last few hours are
+recomputed on every sample. When you change a setting that affects the calculation (meters, prices,
+export formula), the cache is dropped and everything is recomputed from the raw samples, so totals
+always follow the current settings. The `_year` sensors feed Home Assistant's long-term statistics,
+so a statistics graph with period *month* shows the cost per month.
+
+### Export
+Action `energiegrootboek.export` writes a CSV with totals per `hour`, `day` or `month` (local time) to
+the `energiegrootboek_export` folder in your configuration directory. Rows whose hours are not settled
+yet (the last ~3 hours) are marked `final = no`.
+
+### Measurement problems
+`binary_sensor.energiegrootboek_problem` turns on when no sample was written for 3 minutes, a meter is
+unavailable, or a meter had a gap or implausible jump in the last 10 minutes. A problem that lasts 15
+minutes also shows up under Settings → Repairs.
+
 ## Installation
 Add this repository as a custom repository in the Home Assistant Marketplace (category: integration),
 install, restart, then *Settings → Devices & services → Add integration → Energiegrootboek*.
@@ -73,7 +91,8 @@ Manual: copy `custom_components/energiegrootboek` into your `config/custom_compo
 
 ## Roadmap
 1. ✅ Sampler and append-only ledger
-1b. ✅ Preview allocation and debug dashboard
+1b. ✅ Allocation per quarter hour, solar timing, multiple solar installations, debug dashboard
+1c. ✅ Hour cache, year sensors, averages, CSV export, problem sensor
 2. Calculation core: per-slot flow solving (solar → house first by default, configurable priorities),
    consumers valued at import price, solar to a consumer valued at the export price (never below 0),
    negative prices honoured for grid charging

@@ -87,3 +87,34 @@ def test_failed_batch_is_rolled_back(ledger):
     with pytest.raises(ValueError):
         ledger.append_samples([good, bad])
     assert ledger.stats()["samples"] == 0
+
+
+def test_hour_cache(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from core.ledger import Ledger
+    led = Ledger(str(tmp_path / "c.db"))
+    led.open()
+    h0 = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    assert led.cache_key() is None and led.cached_until() is None
+    led.reset_cache("k1")
+    led.store_hours({h0: {"import_kwh": 1.0}, h0 + timedelta(hours=1): {}})
+    assert led.cached_until() == h0 + timedelta(hours=2)
+    assert led.sum_hours(h0, h0 + timedelta(hours=2)) == {"import_kwh": 1.0}
+    assert led.hours(h0, h0 + timedelta(hours=2)) == [(h0, {"import_kwh": 1.0})]
+    led.reset_cache("k2")  # settings changed: cache is gone, key remembered
+    assert led.cache_key() == "k2" and led.cached_until() is None
+    led.close()
+
+
+def test_schema_upgrade_from_1(tmp_path):
+    import sqlite3
+    from core.ledger import Ledger
+    path = str(tmp_path / "old.db")
+    led = Ledger(path)
+    led.open()
+    led.conn.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+    led.close()
+    led = Ledger(path)
+    led.open()
+    assert led.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+    led.close()

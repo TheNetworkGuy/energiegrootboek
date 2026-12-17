@@ -99,5 +99,31 @@
         "signed_power": "One power sensor, positive and negative"
       }
     }
+  },
+  "services": {
+    "export": {
+      "name": "Export to CSV",
+      "description": "Write the totals per hour, day or month to a CSV file in the energiegrootboek_export folder of the configuration directory.",
+      "fields": {
+        "period": {
+          "name": "Period",
+          "description": "One row per hour, day or month (local time)."
+        },
+        "start": {
+          "name": "Start",
+          "description": "First day (default: 1 January of this year)."
+        },
+        "end": {
+          "name": "End",
+          "description": "Day after the last day (default: tomorrow)."
+        }
+      }
+    }
+  },
+  "issues": {
+    "measurement_problem": {
+      "title": "Energiegrootboek: measurement incomplete",
+      "description": "The energy ledger is not measuring everything for more than 15 minutes: {problems}. Check the sensors; energy measured by counters is booked when they are back."
+    }
   }
 }

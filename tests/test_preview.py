@@ -220,3 +220,27 @@ def test_intervals_from_rows_extra_solar():
     assert x.solar_kwh == pytest.approx(0.12)
     assert x.solar_parts == {"": 0.1, "garage": 0.02}
     assert x.solar_power_parts == {"garage": 0.03}
+
+
+def test_bucketed_allocation_sums_to_single():
+    from core.preview import add_metrics, from_metrics, hour_start, to_metrics
+    ivs = []
+    for m in range(1, 241):  # 4 hours, coarse solar, a consumer
+        ivs.append(iv(m, imp=0.01, exp=0.02 if m % 7 else 0.0, solar=0.1 if m % 7 == 0 else 0.0, auto=0.005))
+    q = by_slot(ivs)
+    single = allocate(q, const(0.3), const(0.1))
+    hours = allocate(q, const(0.3), const(0.1), bucket=hour_start)
+    assert len(hours) == 4
+    total = from_metrics(add_metrics(*(to_metrics(t) for t in hours.values())))
+    for k in ("import_kwh", "export_kwh", "solar_kwh", "house_kwh", "imbalance_kwh", "import_eur"):
+        assert getattr(total, k) == pytest.approx(getattr(single, k))
+    assert total.consumers_eur["auto"] == pytest.approx(single.consumers_eur["auto"])
+    assert total.house_eur == pytest.approx(single.house_eur)
+
+
+def test_metrics_roundtrip():
+    from core.preview import Totals, from_metrics, to_metrics
+    t = Totals(import_kwh=1.5, import_eur=0.4, consumers_kwh={"auto": 2.0}, consumers_eur={"auto": 0.6})
+    back = from_metrics(to_metrics(t))
+    assert back.import_kwh == 1.5 and back.consumers_eur == {"auto": 0.6}
+    assert back.house_eur == pytest.approx(t.house_eur)

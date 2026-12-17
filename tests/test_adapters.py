@@ -83,10 +83,13 @@ class TestCounter:
         d = b.update(11.0, t(30))
         assert d.positive_kwh == pytest.approx(1.0) and d.quality == GAP
 
-    def test_same_timestamp_ignored(self):
+    def test_same_timestamp_books_nothing_yet(self):
+        """A second reading at the same moment (reload) is not a problem; its energy follows later."""
         a = CounterAdapter()
         a.update(1.0, t(0))
-        assert a.update(2.0, t(0)).quality == UNAVAILABLE
+        d = a.update(2.0, t(0))
+        assert d.quality == OK and d.positive_kwh == 0
+        assert a.update(2.5, t(60)).positive_kwh == pytest.approx(1.5)
 
 
 class TestNetCounter:

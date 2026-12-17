@@ -99,5 +99,31 @@
         "signed_power": "Eén vermogenssensor, positief en negatief"
       }
     }
+  },
+  "services": {
+    "export": {
+      "name": "Exporteren naar CSV",
+      "description": "Schrijft de totalen per uur, dag of maand naar een CSV-bestand in de map energiegrootboek_export van de configuratiemap.",
+      "fields": {
+        "period": {
+          "name": "Periode",
+          "description": "Eén regel per uur, dag of maand (lokale tijd)."
+        },
+        "start": {
+          "name": "Begin",
+          "description": "Eerste dag (standaard: 1 januari van dit jaar)."
+        },
+        "end": {
+          "name": "Einde",
+          "description": "Dag na de laatste dag (standaard: morgen)."
+        }
+      }
+    }
+  },
+  "issues": {
+    "measurement_problem": {
+      "title": "Energiegrootboek: meting onvolledig",
+      "description": "Het energiegrootboek meet al meer dan 15 minuten niet alles: {problems}. Controleer de sensoren; wat tellers meten, wordt geboekt zodra ze terug zijn."
+    }
   }
 }

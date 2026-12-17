@@ -26,7 +26,9 @@ from .const import (
     DEFAULT_SAMPLE_SECONDS,
     PRICE_CAPTURE_MINUTES,
 )
-from .core.adapters import Accumulator, PowerAdapter
+from .core.adapters import GAP, SUSPECT, UNAVAILABLE, Accumulator, PowerAdapter
+
+BAD_QUALITIES = (GAP, SUSPECT, UNAVAILABLE)
 from .core.channels import ChannelSpec, build_specs, make_adapter
 from .core.ledger import Ledger, SampleRow
 from .core.prices import PriceSlot, parse_slots
@@ -47,11 +49,29 @@ class Sampler:
         self._unsubs: list = []
         self.last_tick: datetime | None = None
         self.last_error: str | None = None
+        # per channel: quality of the last sample and when a channel was last bad
+        self.last_quality: dict[str, str] = {}
+        self.last_bad: dict[str, datetime] = {}
         self.listeners: list = []
 
     def _unit_of(self, entity_id: str) -> str | None:
         state = self.hass.states.get(entity_id)
         return state.attributes.get("unit_of_measurement") if state else None
+
+    def problems(self, now: datetime, stale_after: timedelta, bad_within: timedelta) -> list[str]:
+        """Human-readable problems with the measurement, empty when all is well."""
+        out: list[str] = []
+        if self.last_error:
+            out.append(f"writing to the ledger failed: {self.last_error}")
+        if self.last_tick is None or now - self.last_tick > stale_after:
+            out.append("no sample written recently")
+        for spec in self.specs:
+            ch = spec.channel
+            if self.last_quality.get(ch) == UNAVAILABLE:
+                out.append(f"{ch}: {spec.entity_id} is unavailable")
+            elif ch in self.last_bad and now - self.last_bad[ch] <= bad_within:
+                out.append(f"{ch}: {spec.entity_id} had a gap or implausible jump")
+        return out
 
     async def async_start(self) -> None:
         self.specs = build_specs(self.config, self._unit_of)
@@ -121,6 +141,9 @@ class Sampler:
             acc.add(adapter.update(raw, now))
             delta = acc.flush(now)
             if delta is not None:
+                self.last_quality[spec.channel] = delta.quality
+                if delta.quality in BAD_QUALITIES:
+                    self.last_bad[spec.channel] = now
                 rows.append(SampleRow(
                     delta.start, delta.end, spec.channel,
                     delta.positive_kwh, delta.negative_kwh, delta.quality, spec.entity_id,

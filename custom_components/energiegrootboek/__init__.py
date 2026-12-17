@@ -7,19 +7,33 @@ prices per slot, in an append-only SQLite ledger. The cost allocation core
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 
-from homeassistant.config_entries import ConfigEntry
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
-from .const import DB_FILENAME
+from .const import DB_FILENAME, DOMAIN
 from .calculator import Calculator
 from .core.ledger import Ledger
 from .sampler import Sampler
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+EXPORT_DIR = "energiegrootboek_export"
+EXPORT_SCHEMA = vol.Schema({
+    vol.Optional("period", default="day"): vol.In(["hour", "day", "month"]),
+    vol.Optional("start"): cv.date,
+    vol.Optional("end"): cv.date,
+})
 
 
 @dataclass
@@ -30,6 +44,38 @@ class RuntimeData:
 
 
 type EnergiegrootboekConfigEntry = ConfigEntry[RuntimeData]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def export(call: ServiceCall) -> ServiceResponse:
+        entries = [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]
+        if not entries:
+            raise ServiceValidationError("Energiegrootboek is not loaded")
+        calc = entries[0].runtime_data.calculator
+        today = dt_util.now().date()
+        start: date = call.data.get("start") or today.replace(month=1, day=1)
+        end: date = call.data.get("end") or today + timedelta(days=1)
+        if end <= start:
+            raise ServiceValidationError("end must be after start")
+        period = call.data["period"]
+
+        def local(d: date) -> datetime:
+            return dt_util.start_of_local_day(d)
+
+        folder = hass.config.path(EXPORT_DIR)
+        path = os.path.join(folder, f"energiegrootboek_{start}_{end}_{period}.csv")
+
+        def write() -> int:
+            os.makedirs(folder, exist_ok=True)
+            return calc.export_csv(path, local(start), local(end), period)
+
+        rows = await hass.async_add_executor_job(write)
+        return {"path": path, "rows": rows}
+
+    hass.services.async_register(
+        DOMAIN, "export", export, schema=EXPORT_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: EnergiegrootboekConfigEntry) -> bool:

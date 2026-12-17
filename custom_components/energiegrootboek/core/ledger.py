@@ -12,10 +12,10 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS adapter_state (
     channel TEXT PRIMARY KEY,
     state   TEXT NOT NULL
+);
+-- derived results per hour (UTC). A cache, not a source: it can always be
+-- deleted and rebuilt from samples and prices (schema 2).
+CREATE TABLE IF NOT EXISTS hour_totals (
+    hour   TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    value  REAL NOT NULL,
+    PRIMARY KEY (hour, metric)
 );
 """
 
@@ -113,6 +121,9 @@ class Ledger:
         elif int(row[0]) > SCHEMA_VERSION:
             conn.close()
             raise RuntimeError(f"ledger schema {row[0]} is newer than this version supports")
+        elif int(row[0]) < SCHEMA_VERSION:
+            # additive migrations only: new tables are created above
+            conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
         self._conn = conn
 
     def close(self) -> None:
@@ -249,6 +260,69 @@ class Ledger:
         for slot, price in rows:
             out.setdefault(datetime.fromisoformat(slot), price)
         return out
+
+    # -- hour cache ------------------------------------------------------
+    def first_sample_end(self) -> datetime | None:
+        with self._lock:
+            row = self.conn.execute("SELECT MIN(ts_end) FROM samples").fetchone()
+        return datetime.fromisoformat(row[0]) if row and row[0] else None
+
+    def cache_key(self) -> str | None:
+        with self._lock:
+            row = self.conn.execute("SELECT value FROM meta WHERE key='cache_key'").fetchone()
+        return row[0] if row else None
+
+    def reset_cache(self, key: str) -> None:
+        """Drop all cached hours (rules or settings changed) and remember the new key."""
+        with self._lock:
+            c = self.conn
+            c.execute("BEGIN")
+            c.execute("DELETE FROM hour_totals")
+            c.execute("INSERT OR REPLACE INTO meta VALUES ('cache_key', ?)", (key,))
+            c.execute("COMMIT")
+
+    def cached_until(self) -> datetime | None:
+        """End of the last cached hour."""
+        with self._lock:
+            row = self.conn.execute("SELECT MAX(hour) FROM hour_totals").fetchone()
+        if not row or not row[0]:
+            return None
+        return datetime.fromisoformat(row[0]) + timedelta(hours=1)
+
+    def store_hours(self, hours: dict[datetime, dict[str, float]]) -> None:
+        """Store computed hours; hours without data get a marker so they count as done."""
+        with self._lock:
+            c = self.conn
+            c.execute("BEGIN")
+            for hour, metrics in hours.items():
+                c.execute("DELETE FROM hour_totals WHERE hour=?", (_utc(hour),))
+                items = list(metrics.items()) or [("_done", 1.0)]
+                c.executemany(
+                    "INSERT INTO hour_totals VALUES (?, ?, ?)",
+                    [(_utc(hour), k, v) for k, v in items],
+                )
+            c.execute("COMMIT")
+
+    def sum_hours(self, start: datetime, end: datetime) -> dict[str, float]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT metric, SUM(value) FROM hour_totals WHERE hour >= ? AND hour < ? "
+                "AND metric != '_done' GROUP BY metric",
+                (_utc(start), _utc(end)),
+            ).fetchall()
+        return {k: v for k, v in rows}
+
+    def hours(self, start: datetime, end: datetime) -> list[tuple[datetime, dict[str, float]]]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT hour, metric, value FROM hour_totals WHERE hour >= ? AND hour < ? "
+                "AND metric != '_done' ORDER BY hour",
+                (_utc(start), _utc(end)),
+            ).fetchall()
+        out: dict[str, dict[str, float]] = {}
+        for hour, metric, value in rows:
+            out.setdefault(hour, {})[metric] = value
+        return [(datetime.fromisoformat(h), m) for h, m in out.items()]
 
     def stats(self) -> dict[str, Any]:
         with self._lock:

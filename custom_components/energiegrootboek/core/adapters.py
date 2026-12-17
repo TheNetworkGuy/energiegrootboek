@@ -111,8 +111,11 @@ class CounterAdapter:
 
         start = self.last_ts
         seconds = (ts - start).total_seconds()
-        if seconds <= 0:
+        if seconds < 0:
             return Delta(start, ts, quality=UNAVAILABLE)
+        if seconds == 0:
+            # same moment again (e.g. a reload right after the final tick): nothing to book
+            return Delta(start, ts)
 
         diff = value_kwh - self.last_value
         quality = GAP if seconds > self.gap_seconds else OK
@@ -168,8 +171,11 @@ class NetCounterAdapter:
             return Delta(None, ts, quality=BASELINE)
         start = self.last_ts
         seconds = (ts - start).total_seconds()
-        if seconds <= 0:
+        if seconds < 0:
             return Delta(start, ts, quality=UNAVAILABLE)
+        if seconds == 0:
+            # same moment again (e.g. a reload right after the final tick): nothing to book
+            return Delta(start, ts)
         diff = value_kwh - self.last_value
         quality = GAP if seconds > self.gap_seconds else OK
         hours = max(seconds / 3600.0, 1 / 60)

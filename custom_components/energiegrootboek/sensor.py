@@ -1,4 +1,4 @@
-"""Sensors: ledger diagnostics and the preview allocation (today / this month)."""
+"""Sensors: ledger diagnostics and the allocation (today / this month / this year)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EnergiegrootboekConfigEntry
-from .calculator import Calculator
+from .calculator import PERIODS, Calculator
 from .const import CONF_CONSUMERS, DOMAIN
 from .core.channels import slugify
 from .core.preview import Totals
@@ -27,8 +27,38 @@ class Metric:
     key: str
     name: str
     unit: str
-    value: Callable[[Totals], float]
+    value: Callable[[Totals], float | None]
     diagnostic: bool = False
+
+
+def _ratio(a: float, b: float, scale: float = 1.0) -> float | None:
+    return None if abs(b) < 1e-9 else a / b * scale
+
+
+PCT = "%"
+
+
+def _averages(consumers: list[dict[str, str]]) -> list[Metric]:
+    """Averages per period: they help to see whether the totals make sense."""
+    out = [
+        Metric("import_avg_price", "Average import price", EUR_KWH,
+               lambda t: _ratio(t.import_eur, t.import_kwh)),
+        Metric("export_avg_price", "Average export price", EUR_KWH,
+               lambda t: _ratio(t.export_eur, t.export_kwh)),
+        Metric("house_avg_price", "House average price", EUR_KWH,
+               lambda t: _ratio(t.house_eur, t.house_kwh)),
+        Metric("self_consumption", "Solar used locally", PCT,
+               lambda t: _ratio(t.solar_self_kwh, t.solar_kwh, 100)),
+    ]
+    for c in consumers:
+        slug, name = slugify(c["name"]), c["name"]
+        out += [
+            Metric(f"{slug}_avg_price", f"{name} average price", EUR_KWH,
+                   lambda t, s=slug: _ratio(t.consumers_eur.get(s, 0.0), t.consumers_kwh.get(s, 0.0))),
+            Metric(f"{slug}_solar_share", f"{name} solar share", PCT,
+                   lambda t, s=slug: _ratio(t.consumers_solar_kwh.get(s, 0.0), t.consumers_kwh.get(s, 0.0), 100)),
+        ]
+    return out
 
 
 def _metrics(consumers: list[dict[str, str]]) -> list[Metric]:
@@ -70,8 +100,11 @@ async def async_setup_entry(
     calc = entry.runtime_data.calculator
     entities: list[SensorEntity] = [LastSampleSensor(entry, device)]
     for metric in _metrics(config.get(CONF_CONSUMERS, [])):
-        for period in ("today", "month"):
+        for period in PERIODS:
             entities.append(PreviewSensor(entry, device, calc, metric, period))
+    for metric in _averages(config.get(CONF_CONSUMERS, [])):
+        for period in PERIODS:
+            entities.append(AverageSensor(entry, device, calc, metric, period))
     entities += [
         PriceSensor(entry, device, calc, "import_price", "Import price", lambda c: c.current_import_price),
         PriceSensor(entry, device, calc, "export_price", "Export price", lambda c: c.current_export_price),
@@ -106,12 +139,12 @@ class _CalcBase(_Base):
 
 
 class PreviewSensor(_CalcBase):
-    """One metric for one period. Preview: rules may still change in phase 2."""
+    """One metric for one period (today, this month, this year)."""
 
     _attr_state_class = SensorStateClass.TOTAL
 
     def __init__(self, entry, device, calc: Calculator, metric: Metric, period: str) -> None:
-        label = "today" if period == "today" else "this month"
+        label = {"today": "today", "month": "this month", "year": "this year"}[period]
         super().__init__(entry, device, calc, f"{metric.key}_{period}", f"{metric.name} {label}")
         self._metric = metric
         self._period = period
@@ -126,7 +159,7 @@ class PreviewSensor(_CalcBase):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def _totals(self) -> Totals:
-        return self._calc.today if self._period == "today" else self._calc.month
+        return self._calc.periods[self._period]
 
     @property
     def native_value(self) -> float:
@@ -134,7 +167,26 @@ class PreviewSensor(_CalcBase):
 
     @property
     def last_reset(self) -> datetime | None:
-        return self._calc.today_start if self._period == "today" else self._calc.month_start
+        return self._calc.starts.get(self._period)
+
+
+class AverageSensor(_CalcBase):
+    """An average (EUR/kWh) or share (%) for one period; not a running total."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, entry, device, calc: Calculator, metric: Metric, period: str) -> None:
+        label = {"today": "today", "month": "this month", "year": "this year"}[period]
+        super().__init__(entry, device, calc, f"{metric.key}_{period}", f"{metric.name} {label}")
+        self._metric = metric
+        self._period = period
+        self._attr_native_unit_of_measurement = metric.unit
+        self._attr_suggested_display_precision = 4 if metric.unit == EUR_KWH else 0
+
+    @property
+    def native_value(self) -> float | None:
+        v = self._metric.value(self._calc.periods[self._period])
+        return None if v is None else round(v, 5)
 
 
 class PriceSensor(_CalcBase):

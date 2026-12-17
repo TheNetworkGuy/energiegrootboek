@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 SLOT = timedelta(minutes=15)
 CARRY_SLOTS = 8  # carry unexplained export for at most two hours
@@ -78,10 +78,18 @@ def allocate(
     intervals: Iterable[Interval],
     import_price: Callable[[datetime], float | None],
     export_price: Callable[[datetime], float | None],
-) -> Totals:
-    t = Totals()
+    bucket: Callable[[datetime], Any] | None = None,
+) -> Any:
+    """Allocate energy and cost. Returns one Totals, or with ``bucket`` a dict
+    of Totals keyed by ``bucket(interval end − 1 s)`` (e.g. per hour). The
+    carry-over runs across buckets, exactly as without them."""
+    single = Totals()
+    buckets: dict[Any, Totals] = {}
+    t = single
     carry: list[float] = []  # unexplained export per earlier quarter, oldest first
     for iv in intervals:
+        if bucket is not None:
+            t = buckets.setdefault(bucket(iv.end - timedelta(seconds=1)), Totals())
         imp, exp, solar = iv.import_kwh, iv.export_kwh, iv.solar_kwh
         consumers = {k: max(v, 0.0) for k, v in iv.consumers.items()}
         cons_total = sum(consumers.values())
@@ -132,7 +140,9 @@ def allocate(
             t.consumers_grid_kwh[name] = t.consumers_grid_kwh.get(name, 0.0) + from_grid
             t.consumers_eur[name] = t.consumers_eur.get(name, 0.0) + eur
     t.imbalance_kwh += sum(carry)  # still unexplained at the end of the period
-    return t
+    return buckets if bucket is not None else single
+
+
 
 
 def intervals_from_rows(rows: Iterable[tuple[str, str, float, float]]) -> list[Interval]:
@@ -225,3 +235,39 @@ def price_lookup(
         raw = slots.get(slot_start(ts))
         return None if raw is None else (raw + fee) * factor
     return lookup
+
+
+def hour_start(ts: datetime) -> datetime:
+    return ts.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+_SCALARS = ("import_kwh", "export_kwh", "solar_kwh", "solar_self_kwh", "house_kwh", "house_solar_kwh",
+            "imbalance_kwh", "unpriced_kwh", "import_eur", "export_eur")
+_PER_CONSUMER = ("consumers_kwh", "consumers_solar_kwh", "consumers_grid_kwh", "consumers_eur")
+
+
+def to_metrics(t: Totals) -> dict[str, float]:
+    """Flatten Totals into metric → value (consumers as 'consumers_kwh:<slug>')."""
+    out = {k: getattr(t, k) for k in _SCALARS}
+    for field_name in _PER_CONSUMER:
+        for name, v in getattr(t, field_name).items():
+            out[f"{field_name}:{name}"] = v
+    return out
+
+
+def from_metrics(m: dict[str, float]) -> Totals:
+    t = Totals(**{k: m.get(k, 0.0) for k in _SCALARS})
+    for key, v in m.items():
+        if ":" in key:
+            field_name, name = key.split(":", 1)
+            if field_name in _PER_CONSUMER:
+                getattr(t, field_name)[name] = v
+    return t
+
+
+def add_metrics(*parts: dict[str, float]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for p in parts:
+        for k, v in p.items():
+            out[k] = out.get(k, 0.0) + v
+    return out
