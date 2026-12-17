@@ -1,0 +1,12 @@
+{
+  "domain": "energiegrootboek",
+  "name": "Energiegrootboek",
+  "codeowners": ["@TheNetworkGuy"],
+  "config_flow": true,
+  "documentation": "https://github.com/TheNetworkGuy/energiegrootboek",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/TheNetworkGuy/energiegrootboek/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

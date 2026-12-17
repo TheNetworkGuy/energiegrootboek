@@ -1,0 +1,197 @@
+"""Config flow: pick the meters and price sensors in the UI."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_CONSUMERS,
+    CONF_DEADBAND_W,
+    CONF_GAP_SECONDS,
+    CONF_GRID_EXPORT,
+    CONF_GRID_IMPORT,
+    CONF_GRID_INVERT,
+    CONF_GRID_MODE,
+    CONF_GRID_NET,
+    CONF_GRID_POWER,
+    CONF_PRICE_ATTRIBUTE,
+    CONF_PRICE_EXPORT,
+    CONF_PRICE_IMPORT,
+    CONF_SOLAR,
+    DEFAULT_DEADBAND_W,
+    DEFAULT_GAP_SECONDS,
+    DEFAULT_PRICE_ATTRIBUTE,
+    DOMAIN,
+)
+from .core.channels import GRID_NET, GRID_SIGNED, GRID_TWO, build_specs, slugify
+
+SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+
+
+def _validate(hass, config: dict[str, Any]) -> str | None:
+    def unit_of(entity_id: str) -> str | None:
+        state = hass.states.get(entity_id)
+        return state.attributes.get("unit_of_measurement") if state else None
+
+    try:
+        build_specs(config, unit_of)
+    except ValueError:
+        return "invalid_meter"
+    return None
+
+
+class EnergiegrootboekConfigFlow(ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {CONF_CONSUMERS: []}
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+        if user_input is not None:
+            self._data[CONF_GRID_MODE] = user_input[CONF_GRID_MODE]
+            return await self.async_step_grid()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema({
+                vol.Required(CONF_GRID_MODE, default=GRID_TWO): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[GRID_TWO, GRID_NET, GRID_SIGNED],
+                        translation_key="grid_mode",
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            }),
+        )
+
+    async def async_step_grid(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        mode = self._data[CONF_GRID_MODE]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            candidate = {**self._data, **user_input}
+            if (err := _validate(self.hass, candidate)) is None:
+                self._data = candidate
+                return await self.async_step_sources()
+            errors["base"] = err
+        if mode == GRID_TWO:
+            schema = {
+                vol.Required(CONF_GRID_IMPORT): SENSOR,
+                vol.Optional(CONF_GRID_EXPORT): SENSOR,
+            }
+        elif mode == GRID_NET:
+            schema = {vol.Required(CONF_GRID_NET): SENSOR,
+                      vol.Optional(CONF_GRID_INVERT, default=False): bool}
+        else:
+            schema = {vol.Required(CONF_GRID_POWER): SENSOR,
+                      vol.Optional(CONF_GRID_INVERT, default=False): bool}
+        return self.async_show_form(step_id="grid", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_sources(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            candidate = {**self._data, **user_input}
+            if (err := _validate(self.hass, candidate)) is None:
+                self._data = candidate
+                return await self.async_step_consumer()
+            errors["base"] = err
+        return self.async_show_form(
+            step_id="sources",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_SOLAR): SENSOR,
+                vol.Required(CONF_PRICE_IMPORT): SENSOR,
+                vol.Optional(CONF_PRICE_EXPORT): SENSOR,
+                vol.Optional(CONF_PRICE_ATTRIBUTE, default=DEFAULT_PRICE_ATTRIBUTE): str,
+            }),
+            errors=errors,
+        )
+
+    async def async_step_consumer(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = (user_input.get("name") or "").strip()
+            entity_id = user_input.get("entity_id")
+            if name and entity_id:
+                consumers = [*self._data[CONF_CONSUMERS], {"name": name, "entity_id": entity_id}]
+                candidate = {**self._data, CONF_CONSUMERS: consumers}
+                if (err := _validate(self.hass, candidate)) is None:
+                    self._data = candidate
+                    if user_input.get("add_another"):
+                        return await self.async_step_consumer()
+                    return self._create()
+                errors["base"] = err
+            elif name or entity_id:
+                errors["base"] = "consumer_incomplete"
+            else:
+                return self._create()
+        return self.async_show_form(
+            step_id="consumer",
+            data_schema=vol.Schema({
+                vol.Optional("name"): str,
+                vol.Optional("entity_id"): SENSOR,
+                vol.Optional("add_another", default=False): bool,
+            }),
+            errors=errors,
+        )
+
+    def _create(self) -> ConfigFlowResult:
+        return self.async_create_entry(title="Energiegrootboek", data=self._data)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return EnergiegrootboekOptionsFlow()
+
+
+class EnergiegrootboekOptionsFlow(OptionsFlow):
+    """Tune measurement settings and add or remove consumers."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = {**self.config_entry.data, **self.config_entry.options}
+        consumers: list[dict[str, str]] = list(current.get(CONF_CONSUMERS, []))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            remove = set(user_input.get("remove", []))
+            kept = [c for c in consumers if slugify(c["name"]) not in remove]
+            name = (user_input.get("name") or "").strip()
+            entity_id = user_input.get("entity_id")
+            if name and entity_id:
+                kept.append({"name": name, "entity_id": entity_id})
+            elif name or entity_id:
+                errors["base"] = "consumer_incomplete"
+            options = {
+                CONF_GAP_SECONDS: user_input[CONF_GAP_SECONDS],
+                CONF_DEADBAND_W: user_input[CONF_DEADBAND_W],
+                CONF_CONSUMERS: kept,
+            }
+            if not errors and (err := _validate(self.hass, {**current, **options})) is not None:
+                errors["base"] = err
+            if not errors:
+                return self.async_create_entry(data=options)
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(CONF_GAP_SECONDS,
+                             default=current.get(CONF_GAP_SECONDS, DEFAULT_GAP_SECONDS)):
+                    vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
+                vol.Required(CONF_DEADBAND_W,
+                             default=current.get(CONF_DEADBAND_W, DEFAULT_DEADBAND_W)):
+                    vol.All(vol.Coerce(float), vol.Range(min=0, max=500)),
+                vol.Optional("remove", default=[]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{"value": slugify(c["name"]), "label": c["name"]} for c in consumers],
+                        multiple=True,
+                    )
+                ),
+                vol.Optional("name"): str,
+                vol.Optional("entity_id"): SENSOR,
+            }),
+            errors=errors,
+        )

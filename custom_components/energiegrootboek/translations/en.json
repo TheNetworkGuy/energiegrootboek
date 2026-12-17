@@ -1,0 +1,74 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Grid connection",
+        "description": "How does your meter report grid import and export?",
+        "data": { "grid_mode": "Grid metering" }
+      },
+      "grid": {
+        "title": "Grid sensors",
+        "data": {
+          "grid_import": "Import (energy counter or power sensor)",
+          "grid_export": "Export (energy counter or power sensor)",
+          "grid_net": "Net counter (import minus export)",
+          "grid_power": "Signed power sensor",
+          "grid_invert": "Invert sign (positive means export)"
+        }
+      },
+      "sources": {
+        "title": "Solar and prices",
+        "data": {
+          "solar": "Solar production (optional)",
+          "price_import": "Import price sensor (EUR/kWh, all-in)",
+          "price_export": "Export price sensor (EUR/kWh, optional)",
+          "price_attribute": "Attribute with the price slots"
+        }
+      },
+      "consumer": {
+        "title": "Consumer with its own meter",
+        "description": "For example an EV charger. Leave empty to finish.",
+        "data": {
+          "name": "Name",
+          "entity_id": "Meter (energy counter or power sensor)",
+          "add_another": "Add another consumer"
+        }
+      }
+    },
+    "error": {
+      "invalid_meter": "A sensor has no energy (kWh) or power (W) unit, or does not fit the chosen grid mode.",
+      "consumer_incomplete": "Fill in both a name and a meter, or leave both empty."
+    },
+    "abort": { "already_configured": "Energiegrootboek is already set up." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "gap_seconds": "Gap after (seconds without a reading)",
+          "deadband_w": "Dead band for power sensors (W)",
+          "remove": "Remove consumers",
+          "name": "New consumer: name",
+          "entity_id": "New consumer: meter"
+        }
+      }
+    },
+    "error": {
+      "invalid_meter": "A sensor has no energy (kWh) or power (W) unit, or does not fit the chosen grid mode.",
+      "consumer_incomplete": "Fill in both a name and a meter, or leave both empty."
+    }
+  },
+  "selector": {
+    "grid_mode": {
+      "options": {
+        "two_sensors": "Two sensors: import and export",
+        "net_counter": "One net energy counter",
+        "signed_power": "One power sensor, positive and negative"
+      }
+    }
+  },
+  "entity": {
+    "sensor": { "last_sample": { "name": "Last sample" } }
+  }
+}

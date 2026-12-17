@@ -1,0 +1,77 @@
+"""End-to-end in a real (test) Home Assistant: config flow, setup, sampling."""
+
+import sqlite3
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+
+from homeassistant import config_entries
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+DOMAIN = "energiegrootboek"
+
+
+def _set_meters(hass, imp, exp, ev, price_attr=None):
+    hass.states.async_set("sensor.grid_in", str(imp), {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.grid_out", str(exp), {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.ev", str(ev), {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.solar_w", "1200", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.price", "0.25", {"unit_of_measurement": "EUR/kWh",
+                                                    "prices": price_attr or []})
+
+
+async def test_flow_setup_and_sampling(hass):
+    for suffix in ("", "-wal", "-shm"):
+        path = Path(hass.config.path("energiegrootboek.db" + suffix))
+        if path.exists():
+            path.unlink()
+    start = dt_util.now().replace(minute=0, second=0, microsecond=0)
+    slots = [{"from": start + timedelta(minutes=15 * i), "till": start + timedelta(minutes=15 * (i + 1)),
+              "price": 0.20 + i / 100} for i in range(8)]
+    _set_meters(hass, 100.0, 50.0, 10.0, slots)
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"grid_mode": "two_sensors"})
+    assert result["step_id"] == "grid"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"grid_import": "sensor.grid_in", "grid_export": "sensor.grid_out"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"solar": "sensor.solar_w", "price_import": "sensor.price", "price_attribute": "prices"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"name": "Auto", "entity_id": "sensor.ev", "add_another": False})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+
+    for i in range(1, 4):
+        _set_meters(hass, 100.0 + 0.1 * i, 50.0, 10.0 + 0.05 * i, slots)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61 * i))
+        await hass.async_block_till_done()
+
+    db = hass.config.path("energiegrootboek.db")
+    with sqlite3.connect(db) as conn:
+        totals = dict(conn.execute(
+            "SELECT channel, SUM(pos_kwh) FROM samples WHERE quality='ok' GROUP BY channel").fetchall())
+        n_prices = conn.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
+    assert abs(totals["grid_import"] - 0.3) < 1e-9
+    assert abs(totals["consumer:auto"] - 0.15) < 1e-9
+    assert totals.get("solar", 0) > 0
+    assert n_prices == 8
+
+    state = hass.states.get("sensor.energiegrootboek_last_sample")
+    assert state is not None and state.state not in ("unknown", "unavailable")
+    assert "consumer:auto" in state.attributes["channels"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_invalid_meter_rejected(hass):
+    hass.states.async_set("sensor.temp", "20", {"unit_of_measurement": "°C"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"grid_mode": "two_sensors"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"grid_import": "sensor.temp"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_meter"}

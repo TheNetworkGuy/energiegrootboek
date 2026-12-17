@@ -1,0 +1,82 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Netaansluiting",
+        "description": "Hoe meet je afname en teruglevering?",
+        "data": {
+          "grid_mode": "Netmeting"
+        }
+      },
+      "grid": {
+        "title": "Netsensoren",
+        "data": {
+          "grid_import": "Afname (energieteller of vermogenssensor)",
+          "grid_export": "Teruglevering (energieteller of vermogenssensor)",
+          "grid_net": "Netto teller (afname min teruglevering)",
+          "grid_power": "Vermogenssensor met teken",
+          "grid_invert": "Teken omdraaien (positief = teruglevering)"
+        }
+      },
+      "sources": {
+        "title": "Zon en prijzen",
+        "data": {
+          "solar": "Opwek zon (optioneel)",
+          "price_import": "Afnameprijs (EUR/kWh, all-in)",
+          "price_export": "Terugleverprijs (EUR/kWh, optioneel)",
+          "price_attribute": "Attribuut met de prijsblokken"
+        }
+      },
+      "consumer": {
+        "title": "Verbruiker met eigen meter",
+        "description": "Bijvoorbeeld een laadpaal. Laat leeg om af te ronden.",
+        "data": {
+          "name": "Naam",
+          "entity_id": "Meter (energieteller of vermogenssensor)",
+          "add_another": "Nog een verbruiker toevoegen"
+        }
+      }
+    },
+    "error": {
+      "invalid_meter": "Een sensor heeft geen energie- (kWh) of vermogenseenheid (W), of past niet bij de gekozen netmeting.",
+      "consumer_incomplete": "Vul een naam én een meter in, of laat beide leeg."
+    },
+    "abort": {
+      "already_configured": "Energiegrootboek is al ingesteld."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Instellingen",
+        "data": {
+          "gap_seconds": "Gat na (seconden zonder meting)",
+          "deadband_w": "Dode zone vermogenssensoren (W)",
+          "remove": "Verbruikers verwijderen",
+          "name": "Nieuwe verbruiker: naam",
+          "entity_id": "Nieuwe verbruiker: meter"
+        }
+      }
+    },
+    "error": {
+      "invalid_meter": "Een sensor heeft geen energie- (kWh) of vermogenseenheid (W), of past niet bij de gekozen netmeting.",
+      "consumer_incomplete": "Vul een naam én een meter in, of laat beide leeg."
+    }
+  },
+  "selector": {
+    "grid_mode": {
+      "options": {
+        "two_sensors": "Twee sensoren: afname en teruglevering",
+        "net_counter": "Eén netto energieteller",
+        "signed_power": "Eén vermogenssensor, positief en negatief"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_sample": {
+        "name": "Laatste meting"
+      }
+    }
+  }
+}

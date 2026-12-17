@@ -1,0 +1,244 @@
+"""Append-only SQLite ledger (pure Python, stdlib only).
+
+Raw measurements and prices are written once and never changed: UPDATE and
+DELETE on those tables are blocked by triggers. Every later calculation can be
+redone from this data. Only ``adapter_state`` (where each meter left off) is
+mutable, because it is bookkeeping, not evidence.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Iterable
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS samples (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts_start  TEXT,
+    ts_end    TEXT NOT NULL,
+    channel   TEXT NOT NULL,
+    pos_kwh   REAL NOT NULL DEFAULT 0,
+    neg_kwh   REAL NOT NULL DEFAULT 0,
+    quality   TEXT NOT NULL,
+    source    TEXT,
+    written   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS samples_end ON samples (ts_end);
+CREATE INDEX IF NOT EXISTS samples_channel_end ON samples (channel, ts_end);
+CREATE TABLE IF NOT EXISTS prices (
+    slot_start  TEXT NOT NULL,
+    slot_end    TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    eur_per_kwh REAL NOT NULL,
+    source      TEXT NOT NULL,
+    captured    TEXT NOT NULL,
+    PRIMARY KEY (slot_start, kind, source)
+);
+CREATE TABLE IF NOT EXISTS events (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    detail  TEXT
+);
+CREATE TABLE IF NOT EXISTS adapter_state (
+    channel TEXT PRIMARY KEY,
+    state   TEXT NOT NULL
+);
+"""
+
+_GUARDS = [
+    ("samples", "UPDATE"), ("samples", "DELETE"),
+    ("prices", "UPDATE"), ("prices", "DELETE"),
+    ("events", "UPDATE"), ("events", "DELETE"),
+]
+
+
+@dataclass(frozen=True)
+class SampleRow:
+    ts_start: datetime | None
+    ts_end: datetime
+    channel: str
+    pos_kwh: float
+    neg_kwh: float
+    quality: str
+    source: str | None = None
+
+
+def _utc(ts: datetime | None) -> str | None:
+    if ts is None:
+        return None
+    if ts.tzinfo is None:
+        raise ValueError("naive datetime not allowed in the ledger")
+    return ts.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Ledger:
+    """Thread-safe wrapper; call from an executor in Home Assistant."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._conn: sqlite3.Connection | None = None
+        self._lock = threading.Lock()
+
+    # -- lifecycle -------------------------------------------------------
+    def open(self) -> None:
+        conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.executescript(_SCHEMA)
+        for table, op in _GUARDS:
+            conn.execute(
+                f"CREATE TRIGGER IF NOT EXISTS no_{op.lower()}_{table} "
+                f"BEFORE {op} ON {table} BEGIN "
+                f"SELECT RAISE(ABORT, '{table} is append-only'); END"
+            )
+        row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        if row is None:
+            conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+            conn.execute("INSERT INTO meta VALUES ('created', ?)", (_now(),))
+        elif int(row[0]) > SCHEMA_VERSION:
+            conn.close()
+            raise RuntimeError(f"ledger schema {row[0]} is newer than this version supports")
+        self._conn = conn
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._conn is None:
+            raise RuntimeError("ledger is not open")
+        return self._conn
+
+    # -- writes ----------------------------------------------------------
+    def append_samples(self, rows: Iterable[SampleRow]) -> int:
+        written = _now()
+        data = [
+            (_utc(r.ts_start), _utc(r.ts_end), r.channel, float(r.pos_kwh),
+             float(r.neg_kwh), r.quality, r.source, written)
+            for r in rows
+        ]
+        if not data:
+            return 0
+        with self._lock:
+            c = self.conn
+            c.execute("BEGIN")
+            try:
+                c.executemany(
+                    "INSERT INTO samples (ts_start, ts_end, channel, pos_kwh, neg_kwh,"
+                    " quality, source, written) VALUES (?,?,?,?,?,?,?,?)",
+                    data,
+                )
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+        return len(data)
+
+    def append_prices(self, kind: str, source: str, slots: Iterable[Any]) -> tuple[int, int]:
+        """Store price slots. Returns (new, conflicting).
+
+        A slot already stored is never overwritten. If the new price differs,
+        an event is logged so revisions stay visible.
+        """
+        captured = _now()
+        new = conflicts = 0
+        with self._lock:
+            c = self.conn
+            c.execute("BEGIN")
+            try:
+                for slot in slots:
+                    start = _utc(slot.start)
+                    existing = c.execute(
+                        "SELECT eur_per_kwh FROM prices WHERE slot_start=? AND kind=? AND source=?",
+                        (start, kind, source),
+                    ).fetchone()
+                    if existing is None:
+                        c.execute(
+                            "INSERT INTO prices VALUES (?,?,?,?,?,?)",
+                            (start, _utc(slot.end), kind, float(slot.eur_per_kwh), source, captured),
+                        )
+                        new += 1
+                    elif abs(existing[0] - slot.eur_per_kwh) > 1e-9:
+                        conflicts += 1
+                        c.execute(
+                            "INSERT INTO events (ts, kind, detail) VALUES (?,?,?)",
+                            (captured, "price_revision", json.dumps({
+                                "slot_start": start, "kind": kind, "source": source,
+                                "stored": existing[0], "seen": slot.eur_per_kwh,
+                            })),
+                        )
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+        return new, conflicts
+
+    def log_event(self, kind: str, detail: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO events (ts, kind, detail) VALUES (?,?,?)",
+                (_now(), kind, json.dumps(detail or {})),
+            )
+
+    def save_adapter_state(self, channel: str, state: dict[str, Any]) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO adapter_state VALUES (?, ?) "
+                "ON CONFLICT(channel) DO UPDATE SET state=excluded.state",
+                (channel, json.dumps(state)),
+            )
+
+    # -- reads -----------------------------------------------------------
+    def load_adapter_states(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self.conn.execute("SELECT channel, state FROM adapter_state").fetchall()
+        return {ch: json.loads(st) for ch, st in rows}
+
+    def totals(self, start: datetime, end: datetime, usable_only: bool = True) -> dict[str, tuple[float, float]]:
+        """Sum pos/neg kWh per channel for samples ending in [start, end)."""
+        sql = (
+            "SELECT channel, SUM(pos_kwh), SUM(neg_kwh) FROM samples "
+            "WHERE ts_end >= ? AND ts_end < ?"
+        )
+        if usable_only:
+            sql += " AND quality IN ('ok','reset','gap')"
+        sql += " GROUP BY channel"
+        with self._lock:
+            rows = self.conn.execute(sql, (_utc(start), _utc(end))).fetchall()
+        return {ch: (p or 0.0, n or 0.0) for ch, p, n in rows}
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            c = self.conn
+            n_samples = c.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
+            last = c.execute("SELECT MAX(ts_end) FROM samples").fetchone()[0]
+            n_prices = c.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
+            last_price = c.execute("SELECT MAX(slot_end) FROM prices").fetchone()[0]
+            bad = c.execute(
+                "SELECT quality, COUNT(*) FROM samples WHERE quality NOT IN ('ok') GROUP BY quality"
+            ).fetchall()
+        return {
+            "samples": n_samples,
+            "last_sample": last,
+            "price_slots": n_prices,
+            "prices_until": last_price,
+            "flagged": dict(bad),
+        }
