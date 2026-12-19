@@ -132,6 +132,23 @@ class Ledger:
                 self._conn.close()
                 self._conn = None
 
+    def begin_backup(self) -> None:
+        """Keep the database file unchanged while it is being copied.
+
+        Everything is first moved from the WAL into the database file. After that,
+        new rows only go to the end of the WAL, so a copy of both files made at
+        different moments is still consistent. Writing simply continues.
+        The setting belongs to the connection: after a restart it is normal again.
+        """
+        with self._lock:
+            self.conn.execute("PRAGMA wal_autocheckpoint=0")
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+
+    def end_backup(self) -> None:
+        with self._lock:
+            self.conn.execute("PRAGMA wal_autocheckpoint=1000")
+            self.conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+
     @property
     def conn(self) -> sqlite3.Connection:
         if self._conn is None:

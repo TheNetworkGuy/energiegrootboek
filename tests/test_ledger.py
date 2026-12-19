@@ -118,3 +118,35 @@ def test_schema_upgrade_from_1(tmp_path):
     led.open()
     assert led.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
     led.close()
+
+
+@pytest.mark.parametrize("order", [("", "-wal"), ("-wal", "")])
+@pytest.mark.parametrize("minutes", [0, 5, 1500])
+def test_copy_during_writes_is_restorable(tmp_path, order, minutes):
+    """A backup copies the two files at different moments while sampling continues."""
+    import shutil
+    src, dst = tmp_path / "led.db", tmp_path / "restored"
+    dst.mkdir()
+    led = Ledger(str(src))
+    led.open()
+
+    def write(start, stop):
+        for i in range(start, stop):
+            led.append_samples([row(i, channel=c) for c in ("grid_import", "grid_export", "solar")])
+
+    write(0, 1000)
+    led.begin_backup()
+    shutil.copy(f"{src}{order[0]}", dst)
+    write(1000, 1000 + minutes)
+    shutil.copy(f"{src}{order[1]}", dst)
+    led.end_backup()
+    write(3000, 3010)
+    led.close()
+
+    back = Ledger(str(dst / "led.db"))
+    back.open()
+    assert back.conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    ids = [r[0] for r in back.conn.execute("SELECT ts_end FROM samples WHERE channel='solar' ORDER BY ts_end")]
+    assert len(ids) == len(set(ids)) and len(ids) >= 1000  # everything up to the start of the backup
+    back.append_samples([row(5000)])  # and the restored ledger can be used again
+    back.close()

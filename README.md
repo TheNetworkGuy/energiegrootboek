@@ -83,6 +83,12 @@ yet (the last ~3 hours) are marked `final = no`.
 unavailable, or a meter had a gap or implausible jump in the last 10 minutes. A problem that lasts 15
 minutes also shows up under Settings → Repairs.
 
+### Backups (v0.3.1)
+The ledger (`energiegrootboek.db`) is part of every Home Assistant backup that includes the configuration.
+While a backup runs, the database file is kept unchanged and new samples go to the WAL, so the copy is
+always consistent; sampling continues. Backups made with v0.3.0 or older can contain an unreadable ledger
+if a checkpoint happened during the copy.
+
 ## Installation
 Add this repository as a custom repository in the Home Assistant Marketplace (category: integration),
 install, restart, then *Settings → Devices & services → Add integration → Energiegrootboek*.
