@@ -25,6 +25,7 @@ from .const import DB_FILENAME, DOMAIN
 from .calculator import Calculator
 from .core.ledger import Ledger
 from .sampler import Sampler
+from .validator import Validator
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -41,6 +42,7 @@ class RuntimeData:
     ledger: Ledger
     sampler: Sampler
     calculator: Calculator
+    validator: Validator
 
 
 type EnergiegrootboekConfigEntry = ConfigEntry[RuntimeData]
@@ -92,7 +94,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnergiegrootboekConfigEn
     calculator = Calculator(hass, config, ledger)
     sampler.listeners.append(lambda: hass.async_create_task(calculator.async_refresh()))
     await calculator.async_refresh(force_month=True)
-    entry.runtime_data = RuntimeData(ledger, sampler, calculator)
+    validator = Validator(hass, config, ledger)
+    if validator.enabled:
+        calculator.listeners.append(validator.schedule)
+        await validator.async_check()
+    entry.runtime_data = RuntimeData(ledger, sampler, calculator, validator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
@@ -104,6 +110,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnergiegrootboekConfigE
         data = entry.runtime_data
         data.sampler.listeners.clear()
         data.calculator.listeners.clear()
+        data.validator.stop()
         await data.sampler.async_stop()
         await hass.async_add_executor_job(data.ledger.close)
     return unloaded

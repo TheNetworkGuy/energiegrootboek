@@ -53,7 +53,8 @@
         "menu_options": {
           "settings": "Measurement and export price",
           "solar": "Solar installations",
-          "consumers": "Consumers"
+          "consumers": "Consumers",
+          "validation": "Validation"
         }
       },
       "settings": {
@@ -83,12 +84,22 @@
           "name": "New consumer: name",
           "entity_id": "New consumer: meter"
         }
+      },
+      "validation": {
+        "title": "Validation",
+        "description": "Optional. Compares each day with what your supplier reports for yesterday.",
+        "data": {
+          "reference_kwh": "Yesterday's grid import (kWh)",
+          "reference_eur": "Yesterday's import cost (EUR)",
+          "reference_tax": "Tax per kWh that is in the import price but not in that cost (EUR/kWh)"
+        }
       }
     },
     "error": {
       "invalid_meter": "A sensor has no energy (kWh) or power (W) unit, or does not fit the chosen grid mode.",
       "consumer_incomplete": "Fill in both a name and a meter, or leave both empty.",
-      "solar_incomplete": "Fill in a name and a meter for the extra installation, or leave all its fields empty."
+      "solar_incomplete": "Fill in a name and a meter for the extra installation, or leave all its fields empty.",
+      "validation_incomplete": "Choose at least the sensor with yesterday's grid import."
     }
   },
   "selector": {
@@ -124,6 +135,26 @@
     "measurement_problem": {
       "title": "Energiegrootboek: measurement incomplete",
       "description": "The energy ledger is not measuring everything for more than 15 minutes: {problems}. Check the sensors; energy measured by counters is booked when they are back."
+    },
+    "validation_failed_measurement": {
+      "title": "Energiegrootboek: energy differs from the supplier",
+      "description": "On {day} the ledger measured {ledger_kwh} kWh, the supplier {supplier_kwh} kWh. Check the grid meter and whether measuring was interrupted."
+    },
+    "validation_failed_price": {
+      "title": "Energiegrootboek: cost differs from the supplier",
+      "description": "On {day} the energy matches, but the ledger calculated EUR {ledger_eur} and the supplier EUR {supplier_eur}. Check the import price and the tax setting."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "validation": {
+        "state": {
+          "ok": "Matches",
+          "measurement": "Energy differs",
+          "price": "Cost differs",
+          "no_reference": "No supplier figure"
+        }
+      }
     }
   }
 }

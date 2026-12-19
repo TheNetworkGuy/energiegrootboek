@@ -12,8 +12,10 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
+
+from .validate import Reference
 
 SCHEMA_VERSION = 2
 
@@ -54,6 +56,16 @@ CREATE TABLE IF NOT EXISTS adapter_state (
     channel TEXT PRIMARY KEY,
     state   TEXT NOT NULL
 );
+-- what the supplier reported per day. Revisions are added, the last one counts.
+-- Additive, and ignored by older versions: no new schema version needed.
+CREATE TABLE IF NOT EXISTS reference_days (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    day      TEXT NOT NULL,
+    kwh      REAL NOT NULL,
+    eur      REAL,
+    source   TEXT,
+    captured TEXT NOT NULL
+);
 -- derived results per hour (UTC). A cache, not a source: it can always be
 -- deleted and rebuilt from samples and prices (schema 2).
 CREATE TABLE IF NOT EXISTS hour_totals (
@@ -68,6 +80,7 @@ _GUARDS = [
     ("samples", "UPDATE"), ("samples", "DELETE"),
     ("prices", "UPDATE"), ("prices", "DELETE"),
     ("events", "UPDATE"), ("events", "DELETE"),
+    ("reference_days", "UPDATE"), ("reference_days", "DELETE"),
 ]
 
 
@@ -277,6 +290,31 @@ class Ledger:
         for slot, price in rows:
             out.setdefault(datetime.fromisoformat(slot), price)
         return out
+
+    # -- supplier figures -------------------------------------------------
+    def add_reference(self, ref: Reference, source: str | None = None) -> bool:
+        """Store a supplier figure; False if it equals the last one for that day."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT kwh, eur FROM reference_days WHERE day=? ORDER BY id DESC LIMIT 1",
+                (ref.day.isoformat(),),
+            ).fetchone()
+            if row is not None and (row[0], row[1]) == (ref.kwh, ref.eur):
+                return False
+            self.conn.execute(
+                "INSERT INTO reference_days (day, kwh, eur, source, captured) VALUES (?,?,?,?,?)",
+                (ref.day.isoformat(), ref.kwh, ref.eur, source, _now()),
+            )
+        return True
+
+    def references(self) -> list[Reference]:
+        """The last figure per day, oldest day first."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT day, kwh, eur FROM reference_days WHERE id IN "
+                "(SELECT MAX(id) FROM reference_days GROUP BY day) ORDER BY day"
+            ).fetchall()
+        return [Reference(date.fromisoformat(d), kwh, eur) for d, kwh, eur in rows]
 
     # -- hour cache ------------------------------------------------------
     def first_sample_end(self) -> datetime | None:

@@ -19,6 +19,7 @@ from .const import (
     CONF_PRICE_ATTRIBUTE,
     CONF_PRICE_EXPORT,
     CONF_PRICE_IMPORT,
+    CONF_REFERENCE_TAX,
     CONF_SAMPLE_SECONDS,
     DEFAULT_DEADBAND_W,
     DEFAULT_GAP_SECONDS,
@@ -169,14 +170,16 @@ class Sampler:
 
     async def _async_capture_prices(self, _now: datetime) -> None:
         attribute = self.config.get(CONF_PRICE_ATTRIBUTE, DEFAULT_PRICE_ATTRIBUTE)
-        for kind, key in (("import", CONF_PRICE_IMPORT), ("export", CONF_PRICE_EXPORT)):
+        for kind, key in (("import", CONF_PRICE_IMPORT), ("export", CONF_PRICE_EXPORT),
+                          ("tax", CONF_REFERENCE_TAX)):
             entity_id = self.config.get(key)
             if not entity_id:
                 continue
             state = self.hass.states.get(entity_id)
             if state is None:
                 continue
-            slots = parse_slots(state.attributes.get(attribute))
+            # the tax sensor may carry the all-in forecast: only its own value counts
+            slots = [] if kind == "tax" else parse_slots(state.attributes.get(attribute))
             if not slots:
                 # no forecast attribute: store the current value for the current quarter
                 try:

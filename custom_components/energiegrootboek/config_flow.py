@@ -25,6 +25,9 @@ from .const import (
     CONF_PRICE_ATTRIBUTE,
     CONF_PRICE_EXPORT,
     CONF_PRICE_IMPORT,
+    CONF_REFERENCE_EUR,
+    CONF_REFERENCE_KWH,
+    CONF_REFERENCE_TAX,
     CONF_SOLAR,
     CONF_SOLAR_POWER,
     CONF_EXTRA_SOLAR,
@@ -37,6 +40,8 @@ from .const import (
 )
 from .core.channels import GRID_NET, GRID_SIGNED, GRID_TWO, build_specs, slugify
 
+SENSOR_OR_NUMBER = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["sensor", "input_number"]))
 SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
 
 
@@ -170,7 +175,7 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
         return self.async_create_entry(data=options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["settings", "solar", "consumers"])
+        return self.async_show_menu(step_id="init", menu_options=["settings", "solar", "consumers", "validation"])
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         current = self._current()
@@ -200,6 +205,29 @@ class EnergiegrootboekOptionsFlow(OptionsFlow):
                 vol.Required(CONF_EXPORT_FACTOR,
                              default=current.get(CONF_EXPORT_FACTOR, DEFAULT_EXPORT_FACTOR)):
                     vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
+            }),
+            errors=errors,
+        )
+
+    async def async_step_validation(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self._current()
+        errors: dict[str, str] = {}
+        fields = {CONF_REFERENCE_KWH: SENSOR, CONF_REFERENCE_EUR: SENSOR,
+                  CONF_REFERENCE_TAX: SENSOR_OR_NUMBER}
+        if user_input is not None:
+            values = {k: user_input.get(k) for k in fields}
+            if any(values.values()) and not values[CONF_REFERENCE_KWH]:
+                errors["base"] = "validation_incomplete"
+            else:
+                result = self._save(values)
+                if not isinstance(result, str):
+                    return result
+                errors["base"] = result
+        return self.async_show_form(
+            step_id="validation",
+            data_schema=vol.Schema({
+                vol.Optional(k, description={"suggested_value": current.get(k)}): sel
+                for k, sel in fields.items()
             }),
             errors=errors,
         )

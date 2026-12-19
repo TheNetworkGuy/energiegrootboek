@@ -53,7 +53,8 @@
         "menu_options": {
           "settings": "Meting en terugleverprijs",
           "solar": "Zonne-installaties",
-          "consumers": "Verbruikers"
+          "consumers": "Verbruikers",
+          "validation": "Validatie"
         }
       },
       "settings": {
@@ -83,12 +84,22 @@
           "name": "Nieuwe verbruiker: naam",
           "entity_id": "Nieuwe verbruiker: meter"
         }
+      },
+      "validation": {
+        "title": "Validatie",
+        "description": "Optioneel. Vergelijkt elke dag met wat je leverancier over gisteren meldt.",
+        "data": {
+          "reference_kwh": "Afname van gisteren (kWh)",
+          "reference_eur": "Afnamekosten van gisteren (EUR)",
+          "reference_tax": "Belasting per kWh die wel in de afnameprijs zit, maar niet in die kosten (EUR/kWh)"
+        }
       }
     },
     "error": {
       "invalid_meter": "Een sensor heeft geen energie- (kWh) of vermogenseenheid (W), of past niet bij de gekozen netmeting.",
       "consumer_incomplete": "Vul een naam én een meter in, of laat beide leeg.",
-      "solar_incomplete": "Vul voor de extra installatie een naam en een meter in, of laat alle velden leeg."
+      "solar_incomplete": "Vul voor de extra installatie een naam en een meter in, of laat alle velden leeg.",
+      "validation_incomplete": "Kies minstens de sensor met de afname van gisteren."
     }
   },
   "selector": {
@@ -124,6 +135,26 @@
     "measurement_problem": {
       "title": "Energiegrootboek: meting onvolledig",
       "description": "Het energiegrootboek meet al meer dan 15 minuten niet alles: {problems}. Controleer de sensoren; wat tellers meten, wordt geboekt zodra ze terug zijn."
+    },
+    "validation_failed_measurement": {
+      "title": "Energiegrootboek: energie wijkt af van de leverancier",
+      "description": "Op {day} mat het grootboek {ledger_kwh} kWh en de leverancier {supplier_kwh} kWh. Controleer de netmeter en of het meten is onderbroken."
+    },
+    "validation_failed_price": {
+      "title": "Energiegrootboek: kosten wijken af van de leverancier",
+      "description": "Op {day} klopt de energie, maar het grootboek berekende EUR {ledger_eur} en de leverancier EUR {supplier_eur}. Controleer de afnameprijs en de belastinginstelling."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "validation": {
+        "state": {
+          "ok": "Klopt",
+          "measurement": "Energie wijkt af",
+          "price": "Kosten wijken af",
+          "no_reference": "Geen cijfer van de leverancier"
+        }
+      }
     }
   }
 }

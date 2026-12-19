@@ -83,7 +83,23 @@ yet (the last ~3 hours) are marked `final = no`.
 unavailable, or a meter had a gap or implausible jump in the last 10 minutes. A problem that lasts 15
 minutes also shows up under Settings → Repairs.
 
-### Backups (v0.3.1)
+### Validation (v0.4, in development)
+Optional: compare each day with what your supplier reports for yesterday. Under
+*Configure → Validation*, choose the sensor with yesterday's grid import (kWh) and,
+if available, yesterday's cost. If that cost excludes the energy tax while your import
+price includes it, also choose a sensor (or number helper) with the tax per kWh.
+
+- `sensor.energiegrootboek_validation`: `ok`, `measurement` (the energy differs: look at the
+  meter), `price` (only the cost differs: look at the price or tax) or `no_reference`.
+  A repair issue appears only when a day does not match.
+- Margin per day: 1%, at least 0.10 kWh and EUR 0.10.
+- Statistics `energiegrootboek:validation_kwh` and `energiegrootboek:validation_eur`, booked on
+  the day itself. In a statistics graph card, `change` shows the difference per day and `sum`
+  the running total; a line that keeps going one way points to a wrong setting.
+- Old or empty figures just after midnight are ignored. Corrections by the supplier are kept as
+  revisions; the last one counts. Days that were not measured completely are not judged.
+
+## Backups (v0.3.1)
 The ledger (`energiegrootboek.db`) is part of every Home Assistant backup that includes the configuration.
 While a backup runs, the database file is kept unchanged and new samples go to the WAL, so the copy is
 always consistent; sampling continues. Backups made with v0.3.0 or older can contain an unreadable ledger

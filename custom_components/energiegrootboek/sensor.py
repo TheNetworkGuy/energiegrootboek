@@ -17,6 +17,8 @@ from .calculator import PERIODS, Calculator
 from .const import CONF_CONSUMERS, DOMAIN
 from .core.channels import slugify
 from .core.preview import Totals
+from .core.validate import MEASUREMENT, OK, PRICE, margin, MIN_EUR, MIN_KWH
+from .validator import NO_REFERENCE, Validator
 
 EUR = "EUR"
 EUR_KWH = "EUR/kWh"
@@ -109,6 +111,13 @@ async def async_setup_entry(
         PriceSensor(entry, device, calc, "import_price", "Import price", lambda c: c.current_import_price),
         PriceSensor(entry, device, calc, "export_price", "Export price", lambda c: c.current_export_price),
     ]
+    validator = entry.runtime_data.validator
+    if validator.enabled:
+        entities += [
+            ValidationSensor(entry, device, validator),
+            ValidationDiffSensor(entry, device, validator, "kwh"),
+            ValidationDiffSensor(entry, device, validator, "eur"),
+        ]
     async_add_entities(entities)
 
 
@@ -201,6 +210,78 @@ class PriceSensor(_CalcBase):
     def native_value(self) -> float | None:
         v = self._value(self._calc)
         return None if v is None else round(v, 5)
+
+
+class _ValidationBase(_Base):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry, device, validator: Validator, key: str, name: str) -> None:
+        super().__init__(entry, device, key, name)
+        self._validator = validator
+
+    async def async_added_to_hass(self) -> None:
+        self._validator.listeners.append(self._updated)
+        self.async_on_remove(lambda: self._validator.listeners.remove(self._updated))
+
+    @callback
+    def _updated(self) -> None:
+        self.async_write_ha_state()
+
+
+class ValidationSensor(_ValidationBase):
+    """Does the last checked day match the supplier?"""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [OK, MEASUREMENT, PRICE, NO_REFERENCE]
+    _attr_translation_key = "validation"
+
+    def __init__(self, entry, device, validator: Validator) -> None:
+        super().__init__(entry, device, validator, "validation", "Validation")
+
+    @property
+    def native_value(self) -> str:
+        return self._validator.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        checked = [c for c in self._validator.checks if c.checked]
+        out: dict[str, Any] = {
+            "days_checked": len(checked),
+            "days_off": [c.day.isoformat() for c in checked if c.status != OK][-10:],
+            "total_diff_kwh": round(sum(c.diff_kwh for c in checked), 3),
+            "total_diff_eur": round(sum(c.diff_eur or 0.0 for c in checked), 2),
+        }
+        if checked:
+            c = checked[-1]
+            out |= {
+                "day": c.day.isoformat(),
+                "ledger_kwh": round(c.ledger_kwh, 3),
+                "supplier_kwh": c.reference_kwh,
+                "margin_kwh": round(margin(c.reference_kwh, MIN_KWH), 3),
+                "ledger_eur": None if c.ledger_eur is None else round(c.ledger_eur, 2),
+                "supplier_eur": c.reference_eur,
+                "margin_eur": None if c.reference_eur is None else round(margin(c.reference_eur, MIN_EUR), 2),
+            }
+        return out
+
+
+class ValidationDiffSensor(_ValidationBase):
+    """Ledger minus supplier for the last checked day."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, entry, device, validator: Validator, unit: str) -> None:
+        label = {"kwh": "energy", "eur": "cost"}[unit]
+        super().__init__(entry, device, validator, f"validation_diff_{unit}", f"Validation difference {label}")
+        self._unit = unit
+        self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR if unit == "kwh" else EUR
+        self._attr_suggested_display_precision = 3 if unit == "kwh" else 2
+
+    @property
+    def native_value(self) -> float | None:
+        check = self._validator.last_checked
+        value = None if check is None else check.diff_kwh if self._unit == "kwh" else check.diff_eur
+        return None if value is None else round(value, 4)
 
 
 class LastSampleSensor(_Base):

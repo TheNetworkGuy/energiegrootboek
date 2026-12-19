@@ -1,6 +1,7 @@
 {
   "domain": "energiegrootboek",
   "name": "Energiegrootboek",
+  "after_dependencies": ["recorder"],
   "codeowners": ["@TheNetworkGuy"],
   "config_flow": true,
   "documentation": "https://github.com/TheNetworkGuy/energiegrootboek",
@@ -8,5 +9,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/TheNetworkGuy/energiegrootboek/issues",
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.4.0-beta.1"
 }

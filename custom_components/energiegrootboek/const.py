@@ -27,6 +27,11 @@ DEFAULT_DEADBAND_W = 0.0
 
 PRICE_CAPTURE_MINUTES = 15
 
+# validation against the supplier's figures for yesterday (all optional)
+CONF_REFERENCE_KWH = "reference_kwh"
+CONF_REFERENCE_EUR = "reference_eur"
+CONF_REFERENCE_TAX = "reference_tax"
+
 CONF_EXPORT_FEE = "export_fee"
 CONF_EXPORT_FACTOR = "export_factor"
 DEFAULT_EXPORT_FEE = 0.0
