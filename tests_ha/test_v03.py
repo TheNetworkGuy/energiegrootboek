@@ -48,7 +48,9 @@ async def test_cache_year_export_problem(hass, freezer):
     sampler, ledger, calc = entry.runtime_data.sampler, entry.runtime_data.ledger, entry.runtime_data.calculator
 
     for minute in range(1, HOURS * 60 + 1):
-        freezer.tick(timedelta(minutes=1))
+        # 59 s, 61 s, 59 s, ...: with a frozen clock, a timer due at exactly "now" never
+        # fires and keeps the event loop spinning, which starves the ledger's threads
+        freezer.tick(timedelta(seconds=59 if minute % 2 else 61))
         _meters(hass, minute, slots)
         await sampler._async_tick(dt_util.utcnow())
     await hass.async_block_till_done()

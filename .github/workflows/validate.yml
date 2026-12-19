@@ -20,7 +20,7 @@ jobs:
       - name: Core tests
         run: python -m pytest tests -q --timeout=120
       - name: Home Assistant tests
-        run: PYTHONPATH=. python -m pytest tests_ha -v --timeout=180
+        run: PYTHONPATH=. python -m pytest tests_ha -v --timeout=180 --durations=10
 
   hassfest:
     runs-on: ubuntu-latest
