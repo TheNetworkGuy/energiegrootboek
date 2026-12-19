@@ -150,3 +150,17 @@ def test_copy_during_writes_is_restorable(tmp_path, order, minutes):
     assert len(ids) == len(set(ids)) and len(ids) >= 1000  # everything up to the start of the backup
     back.append_samples([row(5000)])  # and the restored ledger can be used again
     back.close()
+
+
+def test_samples_and_meter_state_are_stored_together(tmp_path):
+    led = Ledger(str(tmp_path / "l.db"))
+    led.open()
+    t = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    row = SampleRow(t, t + timedelta(minutes=1), "grid_import", 0.1, 0, "ok")
+    led.append_samples([row], {"grid_import": {"last_value": 1.0}})
+    assert led.load_adapter_states() == {"grid_import": {"last_value": 1.0}}
+    with pytest.raises(TypeError):  # storing a state fails: the samples are rolled back too
+        led.append_samples([row], {"grid_import": {"last_value": 2.0}, "solar": {"last_value": object()}})
+    assert led.stats()["samples"] == 1
+    assert led.load_adapter_states() == {"grid_import": {"last_value": 1.0}}
+    led.close()

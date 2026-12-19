@@ -164,9 +164,7 @@ class Sampler:
             listener()
 
     def _write(self, rows: list[SampleRow], states: dict[str, dict[str, Any]]) -> None:
-        self.ledger.append_samples(rows)
-        for channel, state in states.items():
-            self.ledger.save_adapter_state(channel, state)
+        self.ledger.append_samples(rows, states)
 
     async def _async_capture_prices(self, _now: datetime) -> None:
         attribute = self.config.get(CONF_PRICE_ATTRIBUTE, DEFAULT_PRICE_ATTRIBUTE)

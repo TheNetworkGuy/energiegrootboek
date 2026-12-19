@@ -169,14 +169,21 @@ class Ledger:
         return self._conn
 
     # -- writes ----------------------------------------------------------
-    def append_samples(self, rows: Iterable[SampleRow]) -> int:
+    def append_samples(
+        self, rows: Iterable[SampleRow], states: dict[str, dict[str, Any]] | None = None
+    ) -> int:
+        """Store samples and where each meter left off, in one transaction.
+
+        Together or not at all: if power failed in between, the same energy would
+        be booked again after the restart. It is also one disk write per tick.
+        """
         written = _now()
         data = [
             (_utc(r.ts_start), _utc(r.ts_end), r.channel, float(r.pos_kwh),
              float(r.neg_kwh), r.quality, r.source, written)
             for r in rows
         ]
-        if not data:
+        if not data and not states:
             return 0
         with self._lock:
             c = self.conn
@@ -187,6 +194,8 @@ class Ledger:
                     " quality, source, written) VALUES (?,?,?,?,?,?,?,?)",
                     data,
                 )
+                for channel, state in (states or {}).items():
+                    self._put_state(channel, state)
                 c.execute("COMMIT")
             except Exception:
                 c.execute("ROLLBACK")
@@ -241,11 +250,14 @@ class Ledger:
 
     def save_adapter_state(self, channel: str, state: dict[str, Any]) -> None:
         with self._lock:
-            self.conn.execute(
-                "INSERT INTO adapter_state VALUES (?, ?) "
-                "ON CONFLICT(channel) DO UPDATE SET state=excluded.state",
-                (channel, json.dumps(state)),
-            )
+            self._put_state(channel, state)
+
+    def _put_state(self, channel: str, state: dict[str, Any]) -> None:
+        self.conn.execute(
+            "INSERT INTO adapter_state VALUES (?, ?) "
+            "ON CONFLICT(channel) DO UPDATE SET state=excluded.state",
+            (channel, json.dumps(state)),
+        )
 
     # -- reads -----------------------------------------------------------
     def load_adapter_states(self) -> dict[str, dict[str, Any]]:
